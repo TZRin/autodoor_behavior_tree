@@ -1,0 +1,183 @@
+# 全键盘 HID 码表
+
+> 注："0x00" 表示按键结束（无按键状态）。
+
+---
+
+## 1. 字母区
+
+| 按键 | HID Code |
+|--------|--------|
+| A ~ Z | 0x04 ~ 0x1D |
+
+---
+
+## 2. 主键盘数字区
+
+| 按键 | HID Code |
+|--------|--------|
+| 1 ~ 0 | 0x1E ~ 0x27 |
+
+---
+
+## 3. 功能按键区
+
+| 按键 | HID Code |
+|--------|--------|
+| Enter | 0x28 |
+| Esc | 0x29 |
+| Backspace | 0x2A |
+| Tab | 0x2B |
+| Space | 0x2C |
+| - | 0x2D |
+| = | 0x2E |
+| [ | 0x2F |
+| ] | 0x30 |
+| \ | 0x31 |
+| ; | 0x33 |
+| ' | 0x34 |
+| ` | 0x35 |
+| , | 0x36 |
+| . | 0x37 |
+| / | 0x38 |
+| Caps Lock | 0x39 |
+
+---
+
+## 4. F 键区
+
+| 按键 | HID Code |
+|--------|--------|
+| F1 ~ F12 | 0x3A ~ 0x45 |
+
+---
+
+## 5. 系统功能键
+
+| 按键 | HID Code |
+|--------|--------|
+| Print Screen | 0x46 |
+| Scroll Lock | 0x47 |
+| Pause | 0x48 |
+| Insert | 0x49 |
+| Home | 0x4A |
+| Page Up | 0x4B |
+| Delete | 0x4C |
+| End | 0x4D |
+| Page Down | 0x4E |
+
+---
+
+## 6. 方向键
+
+| 按键 | HID Code |
+|--------|--------|
+| → | 0x4F |
+| ← | 0x50 |
+| ↓ | 0x51 |
+| ↑ | 0x52 |
+
+---
+
+## 7. 小键盘（数字区）
+
+| 按键 | HID Code |
+|--------|--------|
+| Num Lock | 0x53 |
+| / | 0x54 |
+| * | 0x55 |
+| - | 0x56 |
+| + | 0x57 |
+| Enter | 0x58 |
+| 1 ~ 0 | 0x59 ~ 0x62 |
+| .（小数点） | 0x63 |
+
+---
+
+## 8. 文档键
+
+| 按键 | HID Code |
+|--------|--------|
+| Application/Menu Key | 0x65 |
+
+---
+
+## 9. 修饰键（Modifier）
+
+这些按键通常作为 Modifier Byte 使用。
+
+| 按键 | Modifier Value |
+|--------|--------|
+| Left Ctrl | 0x01 |
+| Left Shift | 0x02 |
+| Left Alt | 0x04 |
+| Left Win | 0x08 |
+| Right Ctrl | 0x10 |
+| Right Shift | 0x20 |
+| Right Alt | 0x40 |
+| Right Win | 0x80 |
+
+---
+
+## 10. Modifier Byte 组合示例
+
+| 组合键 | 值 |
+|----------|----------|
+| Left Ctrl | 0x01 |
+| Left Shift | 0x02 |
+| Ctrl + Shift | 0x03 |
+| Ctrl + Alt | 0x05 |
+| Ctrl + Shift + Alt | 0x07 |
+| Win + Ctrl + Shift + Alt | 0x0F |
+| Right Ctrl + Right Shift | 0x30 |
+
+---
+
+## HID Keyboard Report 格式
+
+标准 USB HID Keyboard Report：
+
+| Byte | 内容 |
+|--------|--------|
+| Byte0 | Modifier |
+| Byte1 | Reserved（固定0） |
+| Byte2 | Key1 |
+| Byte3 | Key2 |
+| Byte4 | Key3 |
+| Byte5 | Key4 |
+| Byte6 | Key5 |
+| Byte7 | Key6 |
+
+示例：
+
+### 输入字母 A
+
+```text
+01 00 04 00 00 00 00 00
+```
+
+表示：
+
+```text
+Modifier = 0x01 (Ctrl)
+Key = 0x04 (A)
+```
+
+### 输入单独 A
+
+```text
+00 00 04 00 00 00 00 00
+```
+
+### 输入 Ctrl + Alt + Delete
+
+```text
+05 00 4C 00 00 00 00 00
+```
+
+其中：
+
+```text
+0x05 = Left Ctrl + Left Alt
+0x4C = Delete
+```

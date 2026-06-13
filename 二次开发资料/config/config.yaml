@@ -1,0 +1,50 @@
+# 主配置
+# 与竞品 config.yaml 格式兼容
+
+# OBS 虚拟摄像头编号
+obs_video: 2
+
+# 角色选择 (1-12)
+char_select: 1
+
+# 键位设置
+harvest: "space"
+mini_map: "key_m"
+jump: "key_c"
+world_map: "key_m"
+inventory: "key_i"
+attack_skill_key: "key_a"
+to_town_key: "F12"
+change_channel_key: "F11"
+record_stop_key: "key_p"
+
+# 来人检测
+come_ppl_trigger: 15
+come_ppl_warming_time: 9999
+come_ppl_change_time: 20
+come_ppl_change_max_time: 9999
+
+# 掉线重连
+max_restart_time: 2
+
+# 警报开关
+die_deal_warming_switch: true
+restart_warming_switch: true
+lie_detector_warming_switch: true
+lie_auto_deal: false
+white_room_miao_switch: false
+done_task_warming_switch: true
+
+# 窗口显示
+show_window: true
+
+# 被控机屏幕分辨率，用于键鼠线绝对鼠标坐标映射
+resolution_x: 1920
+resolution_y: 1080
+
+# 调试
+show_debug: false
+show_clock: false
+
+# 视频录制
+save_video: false

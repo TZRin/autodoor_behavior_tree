@@ -1,0 +1,23 @@
+# kaibo 依赖
+# Python 3.11+
+
+# 图像处理
+opencv-python>=4.8
+numpy>=1.24
+Pillow>=9.5
+
+
+# 配置解析
+PyYAML>=6.0
+
+# 系统监控
+psutil>=5.9
+
+# 加密
+pycryptodome>=3.17
+
+# 压缩
+zstandard>=0.21
+
+# 串口通信（竞品使用 pyserial，更稳定的设备枚举）
+pyserial>=3.5

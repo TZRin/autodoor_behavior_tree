@@ -1,0 +1,53 @@
+# 画面监控配置
+# 与竞品 screen_monitor.yaml 格式兼容
+
+# 虚拟摄像头的画面比例
+cap_prop_frame_width: 1920
+cap_prop_frame_height: 1080
+
+# 检测间隔，用于降低匹配频率
+all_frame_sleep: 0.0            # 全局的检测间隔（秒）
+game_real_time_sleep: 1.0       # 实时元素的检测间隔（秒）
+get_frame_min_interval: 0.033   # 最小取帧间隔（秒）
+
+# OpenCL 加速开关
+opencl_umat_switch: true
+
+# 控制匹配阈值的设置
+game_window_match_threshold: 0.75
+game_window_match_debug_window: true
+game_window_scan_top_ratio: 0.65        # 仅扫描画面上方区域寻找 macOS 红黄绿导航栏
+game_window_max_candidates: 12          # 进入导航栏模板确认的交通灯三连候选数
+minimap_detect_on_start: false          # 小地图边界默认手动触发识别
+minimap_window_scale: 3.0
+minimap_scan_top_ratio: 0.45            # 只在画面上方区域扫描小地图白边
+minimap_border_white_lower: [170, 170, 170]
+minimap_player_color: [84, 255, 255]    # macOS 竞品配置中的玩家黄点 BGR
+minimap_player_color_tolerance: 25
+minimap_player_min_pixels: 4
+minimap_min_width: 100
+minimap_min_height: 100
+minimap_max_width: 700
+minimap_max_height: 450
+rune_match_threshold: 0.75
+guilds_match_threshold: 0.75
+
+# 红门的颜色差距容忍值
+red_portal_match_diff_threshold: 10
+
+# 火花匹配阈值
+match_threshold: 0.6
+
+# 火花数值范围校验
+main_num_min: 10
+main_num_max: 220
+hp_num_min: 400
+hp_num_max: 5000
+all_num_min: 1
+all_num_max: 5000
+
+# 洗火花时中间识别停顿的时间
+flame_wait_time: 1.5
+
+# 怪怪卡为空的颜色判定相差值
+card_is_empty_threshold: 10

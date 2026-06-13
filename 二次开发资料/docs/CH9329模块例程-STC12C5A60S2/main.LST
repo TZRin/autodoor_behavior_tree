@@ -1,0 +1,222 @@
+C51 COMPILER V9.59.0.0   MAIN                                                              05/18/2021 01:23:17 PAGE 1   
+
+
+C51 COMPILER V9.59.0.0, COMPILATION OF MODULE MAIN
+OBJECT MODULE PLACED IN main.OBJ
+COMPILER INVOKED BY: D:\Knight20 software\keil\C51\BIN\C51.EXE main.c OPTIMIZE(8,SPEED) BROWSE DEBUG OBJECTEXTEND
+
+line level    source
+
+   1          /*
+   2          本代码由Knight20编写，用于单片机给CH9329模块发送数据，代码已经实际测试正常
+   3          如你测试有问题，请检查你的硬件是否正常以及通信波特率是否正常
+   4          代码基于STC12C5A60S2芯片，晶振11.0592M编写
+   5          接线说明：
+   6          单片机      CH9329
+   7           GND              GND
+   8           P3.0             TXD
+   9           P3.1             RXD
+  10           VCC可以不接
+  11          */
+  12          #include "reg52.h"      
+  13          #include <intrins.h>
+  14          
+  15          sfr AUXR   = 0x8E;
+  16          sbit KEY1=P1^0;
+  17          sbit KEY2=P1^1;
+  18          sbit KEY3=P1^2;
+  19          #define uchar unsigned char
+  20          #define uint  unsigned int
+  21          
+  22          void send_byte(unsigned char byte);
+  23          void delay(uint ms);
+  24          uchar key_dat[14]={0x57,0xAB,0x00,0x02,0x08,0,0,0,0,0,0,0,0,0};
+  25          uchar media_key[10]={0x57,0xAB,0x00,0x03,0x04,0x02,0,0,0,0};
+  26          uchar jd_mouse[13]={0x57,0xAB,0x00,0x04,0x07,0x02,0,0,0,0,0,0,0};
+  27          /*******************************************************************************
+  28          * 函数名         :UsartInit()
+  29          * 函数功能                 :设置串口
+  30          * 输入           : 无
+  31          * 输出           : 无
+  32          晶振：12M（89C52系列51单片机用12M晶振不支持9600波特率）
+  33          本代码基于STC12C5A60S2单片机编写，不可直接用于STC89C52系列
+  34          波特率：9600
+  35          *******************************************************************************/
+  36          void UsartInit()
+  37          {
+  38   1              AUXR = AUXR|0x40;  // T1, 1T Mode
+  39   1          TMOD = 0x20;
+  40   1          SCON = 0x50;
+  41   1          TH1 = 0xB8;
+  42   1          TL1 = TH1;
+  43   1          PCON = 0x80;
+  44   1          EA = 1;
+  45   1          ES = 1;
+  46   1          TR1 = 1;
+  47   1      }
+  48          
+  49          /*******************************************************************************
+  50          * 函 数 名       : main
+  51          * 函数功能               : 主函数
+  52          * 输    入       : 无
+  53          * 输    出       : 无
+  54          *******************************************************************************/
+  55          void main()
+C51 COMPILER V9.59.0.0   MAIN                                                              05/18/2021 01:23:17 PAGE 2   
+
+  56          {       
+  57   1              uchar i=0;
+  58   1              uint sum=0;
+  59   1              UsartInit();  //        串口初始化
+  60   1              while(1)
+  61   1              {
+  62   2                      if(KEY1==0)//普通按键示例
+  63   2                      {
+  64   3                              delay(10);
+  65   3                              if(KEY1==0)
+  66   3                              {
+  67   4                                      //key_dat[5]=0x02;//同时按下shift
+  68   4                                      key_dat[7]=0x04;//载入按键a的键值
+  69   4                                      
+  70   4                                      sum=0;
+  71   4                                      for(i=0;i<13;i++)//计算校验和
+  72   4                                      {
+  73   5                                              sum=sum+key_dat[i];
+  74   5                                      }
+  75   4                                      key_dat[13]=sum%256;
+  76   4                                      for(i=0;i<14;i++)//发送指令
+  77   4                                      {
+  78   5                                              send_byte(key_dat[i]);
+  79   5                                      }
+  80   4                              
+  81   4                                      while(!KEY1);//等待按键松开
+  82   4                                      //key_dat[5]=0;//松开shift
+  83   4                                      key_dat[7]=0;//松开按键
+  84   4                                      sum=0;
+  85   4                                      for(i=0;i<13;i++)//计算校验和
+  86   4                                      {
+  87   5                                              sum=sum+key_dat[i];
+  88   5                                      }
+  89   4                                      key_dat[13]=sum%256;
+  90   4                                      for(i=0;i<14;i++)//发送指令
+  91   4                                      {
+  92   5                                              send_byte(key_dat[i]);
+  93   5                                      }
+  94   4                              }
+  95   3                      }
+  96   2                      else if(KEY2==0)//多媒体按键示例
+  97   2                      {
+  98   3                              delay(10);
+  99   3                              if(KEY2==0)
+ 100   3                              {
+ 101   4                                      media_key[6]=0x04;//载入静音按键键值
+ 102   4                                      sum=0;
+ 103   4                                      for(i=0;i<8;i++)//计算校验和
+ 104   4                                      {
+ 105   5                                              sum=sum+media_key[i];
+ 106   5                                      }
+ 107   4                                      media_key[9]=sum%256;
+ 108   4                                      for(i=0;i<10;i++)//发送指令
+ 109   4                                      {
+ 110   5                                              send_byte(media_key[i]);
+ 111   5                                      }
+ 112   4                              
+ 113   4                                      while(!KEY2);//等待按键松开
+ 114   4                                      media_key[6]=0;//松开按键
+ 115   4                                      sum=0;
+ 116   4                                      for(i=0;i<8;i++)//计算校验和
+ 117   4                                      {
+C51 COMPILER V9.59.0.0   MAIN                                                              05/18/2021 01:23:17 PAGE 3   
+
+ 118   5                                              sum=sum+media_key[i];
+ 119   5                                      }
+ 120   4                                      media_key[9]=sum%256;
+ 121   4                                      for(i=0;i<10;i++)//发送指令
+ 122   4                                      {
+ 123   5                                              send_byte(media_key[i]);
+ 124   5                                      }
+ 125   4                              }
+ 126   3                      }
+ 127   2                      else if(KEY3==0)//绝对鼠标示例
+ 128   2                      {
+ 129   3                              delay(10);
+ 130   3                              if(KEY3==0)
+ 131   3                              {
+ 132   4                                      jd_mouse[6]=0x01;//鼠标左键按下
+ 133   4                                      sum=0;
+ 134   4                                      for(i=0;i<11;i++)//计算校验和
+ 135   4                                      {
+ 136   5                                              sum=sum+jd_mouse[i];
+ 137   5                                      }
+ 138   4                                      jd_mouse[12]=sum%256;
+ 139   4                                      for(i=0;i<13;i++)//发送指令
+ 140   4                                      {
+ 141   5                                              send_byte(jd_mouse[i]);
+ 142   5                                      }
+ 143   4                              
+ 144   4                                      while(!KEY3);//等待按键松开
+ 145   4                                      jd_mouse[6]=0;//松开按键
+ 146   4                                      sum=0;
+ 147   4                                      for(i=0;i<11;i++)//计算校验和
+ 148   4                                      {
+ 149   5                                              sum=sum+jd_mouse[i];
+ 150   5                                      }
+ 151   4                                      jd_mouse[12]=sum%256;
+ 152   4                                      for(i=0;i<13;i++)//发送指令
+ 153   4                                      {
+ 154   5                                              send_byte(jd_mouse[i]);
+ 155   5                                      }
+ 156   4                              }
+ 157   3                      }
+ 158   2      
+ 159   2              }               
+ 160   1      }
+ 161          
+ 162          void send_byte(unsigned char byte)
+ 163          {
+ 164   1              SBUF=byte;//将接收到的数据放入到发送寄存器
+ 165   1              while(!TI);                      //等待发送数据完成
+ 166   1              TI=0;                                            //清除发送完成标志位
+ 167   1      }
+ 168          void delay(uint ms)
+ 169          {       // 延时子程序
+ 170   1               uchar a,b ;
+ 171   1               while(ms--)
+ 172   1               {
+ 173   2                      for(b=35;b>0;b--)
+ 174   2                              for(a=1;a>0;a--);
+ 175   2               }
+ 176   1      }
+ 177          /*******************************************************************************
+ 178          * 函数名         : Usart() interrupt 4
+ 179          * 函数功能                : 串口通信中断函数
+C51 COMPILER V9.59.0.0   MAIN                                                              05/18/2021 01:23:17 PAGE 4   
+
+ 180          * 输入           : 无
+ 181          * 输出           : 无
+ 182          *******************************************************************************/
+ 183          void UARTInterrupt(void) interrupt 4
+ 184          {
+ 185   1          if(RI)
+ 186   1          {
+ 187   2              RI = 0;
+ 188   2              //add your code here!
+ 189   2          }
+ 190   1          else
+ 191   1              TI = 0;
+ 192   1      }
+ 193          
+
+
+MODULE INFORMATION:   STATIC OVERLAYABLE
+   CODE SIZE        =    553    ----
+   CONSTANT SIZE    =   ----    ----
+   XDATA SIZE       =   ----    ----
+   PDATA SIZE       =   ----    ----
+   DATA SIZE        =     37       3
+   IDATA SIZE       =   ----    ----
+   BIT SIZE         =   ----    ----
+END OF MODULE INFORMATION.
+
+
+C51 COMPILATION COMPLETE.  0 WARNING(S),  0 ERROR(S)
