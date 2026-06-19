@@ -23,16 +23,8 @@ class ImageProcessor:
         Returns:
             (是否找到, 中心位置, 最高置信度) 元组
         """
-        source_array = np.array(source)
-        template_array = np.array(template)
-
-        if source_array.shape[2] == 4:
-            source_array = cv2.cvtColor(source_array, cv2.COLOR_RGBA2RGB)
-        if template_array.shape[2] == 4:
-            template_array = cv2.cvtColor(template_array, cv2.COLOR_RGBA2RGB)
-
-        source_gray = cv2.cvtColor(source_array, cv2.COLOR_RGB2GRAY)
-        template_gray = cv2.cvtColor(template_array, cv2.COLOR_RGB2GRAY)
+        source_gray = np.array(source.convert("L"))
+        template_gray = np.array(template.convert("L"))
 
         result = cv2.matchTemplate(source_gray, template_gray, cv2.TM_CCOEFF_NORMED)
         min_val, max_val, min_loc, max_loc = cv2.minMaxLoc(result)

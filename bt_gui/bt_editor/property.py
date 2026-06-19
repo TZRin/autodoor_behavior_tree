@@ -1,14 +1,37 @@
 from typing import Any, Callable, Dict, Optional, List
 import os
 import json
+import threading
 
 import customtkinter as ctk
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
 from ..theme import Theme
-from .constants import CONDITION_NODES, ACTION_NODES, COMPOSITE_NODES
+from .constants import CONDITION_NODES, ACTION_NODES, COMPOSITE_NODES, OBS_ACTION_NODES
 from bt_utils.log_manager import LogManager
+
+
+DEFAULT_CH9392_CONFIG_PATH = os.path.normpath(
+    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "config", "ch9392_default_commands.json")
+)
+
+OBS_CAPTURE_FIELDS = [
+    {"key": "obs_camera_index", "label": "OBS摄像头索引", "type": "number", "min": 0, "default": 0},
+    {"key": "obs_width", "label": "OBS宽度", "type": "number", "min": 1, "default": 1920},
+    {"key": "obs_height", "label": "OBS高度", "type": "number", "min": 1, "default": 1080},
+    {"key": "obs_fps", "label": "OBS帧率", "type": "number", "min": 1, "default": 30},
+    {"key": "obs_crop", "label": "OBS裁剪(left,top,right,bottom)", "type": "text", "default": ""},
+]
+
+START_OBS_FIELDS = [
+    {"key": "use_obs_work_region", "label": "设置OBS工作区域", "type": "bool", "default": False, "hide_if": {"field": "bind_window", "value": True}},
+    *[
+        {**field, "hide_if": {"field": "use_obs_work_region", "value": False}}
+        for field in OBS_CAPTURE_FIELDS
+    ],
+    {"key": "obs_work_region", "label": "OBS工作区域(left,top,right,bottom)", "type": "obs_region", "hide_if": {"field": "use_obs_work_region", "value": False}},
+]
 
 
 NODE_CONFIG_SCHEMAS = {
@@ -265,6 +288,123 @@ NODE_CONFIG_SCHEMAS = {
         {"key": "position_key", "label": "位置变量名", "type": "text", "default": ""},
         {"key": "offset", "label": "坐标偏移", "type": "offset"},
     ],
+    # OBS_NODE_EXTENSION: OBS nodes keep OBS camera settings on each node.
+    "OBSImageConditionNode": OBS_CAPTURE_FIELDS + [
+        {"key": "region_mode", "label": "OBS区域选择方式", "type": "select", "options": ["fixed", "dynamic"], "display_names": {"fixed": "固定OBS区域检测", "dynamic": "动态OBS区域检测"}, "default": "fixed"},
+        {"key": "region", "label": "OBS检测区域(left,top,right,bottom)", "type": "obs_region", "hide_if": {"field": "region_mode", "value": "dynamic"}},
+        {"key": "region_use_last_pos", "label": "锚点设置最近检测点", "type": "bool", "default": True, "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "region_anchor", "label": "位置变量名", "type": "text", "default": "", "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "region_offset", "label": "OBS区域偏移量(left,top,right,bottom)", "type": "coord4", "default": [-50, -50, 50, 50], "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "template_path", "label": "OBS模板路径", "type": "obs_screenshot", "width": 120, "filetypes": [("图像文件", "*.png *.jpg *.jpeg *.bmp"), ("所有文件", "*.*")]},
+        {"key": "threshold", "label": "匹配阈值(%)", "type": "number", "min": 0, "max": 100, "default": 80},
+        {"key": "position_key", "label": "位置变量名", "type": "text", "default": ""},
+        {"key": "offset", "label": "坐标偏移", "type": "offset"},
+    ],
+    "OBSColorConditionNode": OBS_CAPTURE_FIELDS + [
+        {"key": "region_mode", "label": "OBS区域选择方式", "type": "select", "options": ["fixed", "dynamic"], "display_names": {"fixed": "固定OBS区域检测", "dynamic": "动态OBS区域检测"}, "default": "fixed"},
+        {"key": "region", "label": "OBS检测区域(left,top,right,bottom)", "type": "obs_region", "hide_if": {"field": "region_mode", "value": "dynamic"}},
+        {"key": "region_use_last_pos", "label": "锚点设置最近检测点", "type": "bool", "default": True, "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "region_anchor", "label": "位置变量名", "type": "text", "default": "", "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "region_offset", "label": "OBS区域偏移量(left,top,right,bottom)", "type": "coord4", "default": [-50, -50, 50, 50], "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "target_color", "label": "目标颜色", "type": "color"},
+        {"key": "tolerance", "label": "容差", "type": "number", "min": 0, "max": 100, "default": 10},
+        {"key": "min_pixels", "label": "最小像素数", "type": "number", "min": 1, "default": 1},
+        {"key": "position_key", "label": "位置变量名", "type": "text", "default": ""},
+        {"key": "offset", "label": "坐标偏移", "type": "offset"},
+    ],
+    "OBSOCRConditionNode": OBS_CAPTURE_FIELDS + [
+        {"key": "region_mode", "label": "OBS区域选择方式", "type": "select", "options": ["fixed", "dynamic"], "display_names": {"fixed": "固定OBS区域检测", "dynamic": "动态OBS区域检测"}, "default": "fixed"},
+        {"key": "region", "label": "OBS检测区域(left,top,right,bottom)", "type": "obs_region", "hide_if": {"field": "region_mode", "value": "dynamic"}},
+        {"key": "region_use_last_pos", "label": "锚点设置最近检测点", "type": "bool", "default": True, "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "region_anchor", "label": "位置变量名", "type": "text", "default": "", "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "region_offset", "label": "OBS区域偏移量(left,top,right,bottom)", "type": "coord4", "default": [-50, -50, 50, 50], "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "keywords", "label": "关键词", "type": "text"},
+        {"key": "language", "label": "语言", "type": "select", "options": ["简体中文", "English", "繁体中文"], "default": "简体中文"},
+        {"key": "preprocess_mode", "label": "图像预处理", "type": "select", "options": ["默认", "复杂色彩", "自适应", "自动调优"], "default": "默认"},
+        {"key": "search_direction", "label": "识别起点", "type": "select", "options": ["左上", "右上", "左下", "右下"], "default": "左上"},
+        {"key": "position_key", "label": "位置变量名", "type": "text", "default": ""},
+        {"key": "offset", "label": "坐标偏移", "type": "offset"},
+    ],
+    "OBSNumberConditionNode": OBS_CAPTURE_FIELDS + [
+        {"key": "region_mode", "label": "OBS区域选择方式", "type": "select", "options": ["fixed", "dynamic"], "display_names": {"fixed": "固定OBS区域检测", "dynamic": "动态OBS区域检测"}, "default": "fixed"},
+        {"key": "region", "label": "OBS检测区域(left,top,right,bottom)", "type": "obs_region", "hide_if": {"field": "region_mode", "value": "dynamic"}},
+        {"key": "region_use_last_pos", "label": "锚点设置最近检测点", "type": "bool", "default": True, "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "region_anchor", "label": "位置变量名", "type": "text", "default": "", "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "region_offset", "label": "OBS区域偏移量(left,top,right,bottom)", "type": "coord4", "default": [-50, -50, 50, 50], "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "preprocess_mode", "label": "图像预处理", "type": "select", "options": ["默认", "复杂色彩", "自适应", "自动调优"], "default": "默认"},
+        {"key": "extract_mode", "label": "提取模式", "type": "select", "options": ["无规则", "x/y", "自定义"], "default": "无规则"},
+        {"key": "extract_pattern", "label": "自定义模式", "type": "text", "hide_if": {"field": "extract_mode", "value": ["无规则", "x/y"]}},
+        {"key": "compare_mode", "label": "比较模式", "type": "select", "options": ["<", "<=", ">", ">=", "==", "!="], "default": "=="},
+        {"key": "threshold", "label": "比较值", "type": "number", "default": 0},
+        {"key": "min_confidence", "label": "置信度阈值(%)", "type": "number", "min": 0, "max": 100, "default": 50},
+        {"key": "search_direction", "label": "识别起点", "type": "select", "options": ["左上", "右上", "左下", "右下"], "default": "左上"},
+        {"key": "value_key", "label": "值变量名", "type": "text", "default": "last_number_value"},
+        {"key": "position_key", "label": "位置变量名", "type": "text", "default": ""},
+        {"key": "offset", "label": "坐标偏移", "type": "offset"},
+    ],
+    "OBSTextExtractNode": OBS_CAPTURE_FIELDS + [
+        {"key": "region_mode", "label": "OBS区域选择方式", "type": "select", "options": ["fixed", "dynamic"], "display_names": {"fixed": "固定OBS区域检测", "dynamic": "动态OBS区域检测"}, "default": "fixed"},
+        {"key": "region", "label": "OBS检测区域(left,top,right,bottom)", "type": "obs_region", "hide_if": {"field": "region_mode", "value": "dynamic"}},
+        {"key": "region_use_last_pos", "label": "锚点设置最近检测点", "type": "bool", "default": True, "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "region_anchor", "label": "位置变量名", "type": "text", "default": "", "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "region_offset", "label": "OBS区域偏移量(left,top,right,bottom)", "type": "coord4", "default": [-50, -50, 50, 50], "hide_if": {"field": "region_mode", "value": "fixed"}},
+        {"key": "extract_mode", "label": "提取模式", "type": "select", "options": ["all", "keywords"], "default": "all"},
+        {"key": "keywords", "label": "关键词", "type": "text", "hide_if": {"field": "extract_mode", "value": "all"}},
+        {"key": "language", "label": "语言", "type": "select", "options": ["简体中文", "English", "繁体中文"], "default": "简体中文"},
+        {"key": "preprocess_mode", "label": "图像预处理", "type": "select", "options": ["默认", "复杂色彩", "自适应", "自动调优"], "default": "默认"},
+        {"key": "output_key", "label": "输出变量名", "type": "text", "default": "last_extracted_text"},
+        {"key": "save_all_text", "label": "保存全部文本", "type": "bool", "default": False},
+        {"key": "all_text_key", "label": "全部文本变量名", "type": "text", "default": "all_ocr_text", "hide_if": {"field": "save_all_text", "value": False}},
+        {"key": "save_position", "label": "保存位置", "type": "bool", "default": True},
+        {"key": "position_key", "label": "位置变量名", "type": "text", "default": ""},
+        {"key": "offset", "label": "坐标偏移", "type": "offset"},
+    ],
+    "OBSKeyPressNode": [
+        {"key": "serial_port", "label": "串口设备", "type": "serial_port", "default": ""},
+        {"key": "serial_baudrate", "label": "串口波特率", "type": "number", "min": 1, "default": 9600},
+        {"key": "ch9392_config_path", "label": "CH9392配置文件", "type": "ch9392_config", "default": DEFAULT_CH9392_CONFIG_PATH},
+        {"key": "ch9392_command_table", "label": "指令发送表", "type": "command_table_button"},
+        {"key": "test_key", "label": "测试按键", "type": "test_key_button"},
+        {"key": "key", "label": "按键", "type": "key"},
+        {"key": "action", "label": "动作", "type": "select", "options": ["press", "down", "up"], "default": "press"},
+        {"key": "duration", "label": "按住时长(ms)", "type": "number", "default": 100, "hide_if": {"field": "action", "value": ["down", "up"]}},
+        {"key": "duration_random", "label": "时长随机范围(±ms)", "type": "number", "min": 0, "default": 0, "hide_if": {"field": "action", "value": ["down", "up"]}},
+    ],
+    "OBSMouseClickNode": [
+        {"key": "button", "label": "按钮", "type": "select", "options": ["left", "right", "middle"], "default": "left"},
+        {"key": "action", "label": "动作", "type": "select", "options": ["press", "down", "up"], "default": "press"},
+        {"key": "duration", "label": "按住时长(ms)", "type": "number", "default": 100, "hide_if": {"field": "action", "value": ["down", "up"]}},
+        {"key": "duration_random", "label": "时长随机范围(±ms)", "type": "number", "min": 0, "default": 0, "hide_if": {"field": "action", "value": ["down", "up"]}},
+        {"key": "position", "label": "OBS坐标位置(x,y)", "type": "coord2"},
+        {"key": "use_blackboard", "label": "点击最近OBS检测点", "type": "bool", "default": False},
+        {"key": "position_key", "label": "位置变量名", "type": "text", "default": ""},
+        {"key": "click_count", "label": "点击次数(-1无限)", "type": "number", "min": -1, "max": 10, "default": 1},
+        {"key": "click_interval", "label": "点击间隔(ms)", "type": "number", "default": 100},
+        {"key": "click_interval_random", "label": "间隔随机范围(±ms)", "type": "number", "min": 0, "default": 0},
+        {"key": "x_float", "label": "X坐标随机范围(±px)", "type": "number", "min": 0, "default": 0},
+        {"key": "y_float", "label": "Y坐标随机范围(±px)", "type": "number", "min": 0, "default": 0},
+    ],
+    "OBSMouseMoveNode": [
+        {"key": "position", "label": "OBS起点位置(x,y)", "type": "coord2"},
+        {"key": "use_blackboard", "label": "起点使用最近OBS检测点", "type": "bool", "default": False},
+        {"key": "position_key", "label": "起点黑板变量名", "type": "text", "default": ""},
+        {"key": "move_type", "label": "操作类型", "type": "select", "options": ["移动", "拖拽"], "default": "移动"},
+        {"key": "drag_button", "label": "拖拽按键", "type": "select", "options": ["left", "right", "middle"], "default": "left", "hide_if": {"field": "move_type", "value": "移动"}},
+        {"key": "relative", "label": "增量移动", "type": "bool", "default": False},
+        {"key": "offset", "label": "增量值(x,y)", "type": "coord2", "hide_if": {"field": "relative", "value": False}},
+        {"key": "end_position", "label": "OBS终点(x,y)", "type": "coord2", "hide_if": {"field": "relative", "value": True}},
+        {"key": "use_blackboard_end", "label": "终点使用最近OBS检测点", "type": "bool", "default": False, "hide_if": {"field": "relative", "value": True}},
+        {"key": "position_key_end", "label": "终点黑板变量名", "type": "text", "default": "", "hide_if": {"field": "relative", "value": True}},
+        {"key": "move_duration", "label": "移动时长(ms)", "type": "number", "default": 0},
+        {"key": "move_duration_random", "label": "移动时长随机范围(±ms)", "type": "number", "min": 0, "default": 0},
+        {"key": "x_float", "label": "X坐标随机范围(±px)", "type": "number", "min": 0, "default": 0},
+        {"key": "y_float", "label": "Y坐标随机范围(±px)", "type": "number", "min": 0, "default": 0},
+    ],
+    "OBSMouseScrollNode": [
+        {"key": "distance", "label": "滚动距离", "type": "number", "default": 5},
+        {"key": "clicks", "label": "滚动次数", "type": "number", "default": 1},
+        {"key": "direction", "label": "滚动方向", "type": "select", "options": ["向上", "向下", "向左", "向右"], "default": "向上"},
+    ],
     "ParallelNode": [
         {"key": "success_policy", "label": "成功策略", "type": "select", "options": ["require_all", "require_one"], "default": "require_all"},
     ],
@@ -283,10 +423,14 @@ NODE_CONFIG_SCHEMAS = {
         {"key": "childinterval_random", "label": "子节点间隔随机范围(±ms)", "type": "number", "min": 0, "default": 0},
     ],
     "StartNode": [
-        {"key": "bind_window", "label": "绑定窗口", "type": "bool", "default": False},
+        {"key": "bind_window", "label": "绑定窗口", "type": "bool", "default": False, "hide_if": {"field": "use_obs_work_region", "value": True}},
         {"key": "window_title", "label": "窗口标题", "type": "window_select", "default": "", "hide_if": {"field": "bind_window", "value": False}},
         {"key": "window_pid", "label": "窗口PID", "type": "number", "default": 0, "hidden": True},
         {"key": "window_hwnd", "label": "窗口句柄", "type": "number", "default": 0, "hidden": True},
+        *START_OBS_FIELDS,
+    ],
+    "OBSStartNode": OBS_CAPTURE_FIELDS + [
+        {"key": "obs_work_region", "label": "OBS工作区域(left,top,right,bottom)", "type": "obs_region"},
     ],
     "SubtreeNode": [
         {"key": "subtree_path", "label": "子树项目文件夹", "type": "folder", "width": 150},
@@ -346,7 +490,7 @@ class FieldWidget(ctk.CTkFrame):
         pass
     
     def get_value(self) -> Any:
-        return None
+        return ""
     
     def validate_and_save(self):
         """验证并保存当前值，子类可重写此方法实现自定义验证逻辑"""
@@ -819,6 +963,45 @@ class RegionField(FieldWidget):
     
     def get_value(self) -> Any:
         return self.var.get()
+
+
+class CoordTextField(TextField):
+    def __init__(self, master, label: str, key: str, on_change: Callable,
+                 parts_count: int = 2, **kwargs):
+        self.parts_count = parts_count
+        super().__init__(master, label, key, on_change, **kwargs)
+
+    def _parse_and_save(self):
+        value = self.get_value()
+        self.on_change(self.key, value)
+
+    def _on_return(self, event):
+        self._parse_and_save()
+        self.entry.selection_clear()
+        self.master.focus_set()
+        return "break"
+
+    def _create_widget(self):
+        super()._create_widget()
+        self.entry.bind("<FocusOut>", lambda e: self._parse_and_save())
+
+    def set_value(self, value: Any):
+        if isinstance(value, (list, tuple)):
+            self.var.set(",".join(str(item) for item in value))
+        else:
+            self.var.set(str(value or ""))
+
+    def get_value(self) -> Any:
+        text = self.var.get().strip()
+        if not text:
+            return None
+        try:
+            parts = [int(part.strip()) for part in text.split(",")]
+            if len(parts) == self.parts_count:
+                return parts
+        except (TypeError, ValueError):
+            pass
+        return text
 
 
 class FileField(FieldWidget):
@@ -1478,6 +1661,1174 @@ class ScreenshotField(FieldWidget):
     
     def get_value(self) -> Any:
         return self.full_path
+
+
+class OBSFrameMixin:
+    def _get_panel(self):
+        parent = self.master
+        while parent is not None:
+            if hasattr(parent, "_get_current_config"):
+                return parent
+            parent = getattr(parent, "master", None)
+        return None
+
+    def _get_panel_config(self):
+        panel = self._get_panel()
+        if panel:
+            return panel._get_current_config()
+        return {}
+
+    def _get_panel_node_type(self):
+        panel = self._get_panel()
+        if panel:
+            return getattr(panel, "current_node_type", None)
+        return None
+
+    def _get_start_config(self):
+        if self.app and hasattr(self.app, 'behavior_tree'):
+            editor = self.app.behavior_tree
+            if hasattr(editor, 'get_start_node'):
+                start_node = editor.get_start_node()
+                if start_node and hasattr(start_node, 'config'):
+                    config = start_node.config
+                    if hasattr(config, "to_dict"):
+                        return config.to_dict()
+        return {}
+
+    def _get_obs_source_config(self):
+        panel_config = self._get_panel_config()
+        if self._get_panel_node_type() == "StartNode":
+            return panel_config
+
+        start_config = self._get_start_config()
+        if self._as_bool(start_config.get("use_obs_work_region", False)):
+            return start_config
+        return panel_config
+
+    def _get_obs_base_region(self):
+        if self._get_panel_node_type() == "StartNode" and self.key == "obs_work_region":
+            return None
+
+        start_config = self._get_start_config()
+        if not self._as_bool(start_config.get("use_obs_work_region", False)):
+            return None
+
+        from bt_utils.obs_camera_capture import parse_region
+        return parse_region(start_config.get("obs_work_region", None))
+
+    def _resolve_capture_region(self, region):
+        base_region = self._get_obs_base_region()
+        if not base_region:
+            return region
+
+        base_left, base_top, base_right, base_bottom = base_region
+        if not region:
+            return base_region
+
+        left, top, right, bottom = (int(value) for value in region)
+        return (
+            max(base_left, min(base_left + left, base_right)),
+            max(base_top, min(base_top + top, base_bottom)),
+            max(base_left, min(base_left + right, base_right)),
+            max(base_top, min(base_top + bottom, base_bottom)),
+        )
+
+    def _capture_obs_frame(self, region):
+        from bt_core.config import NodeConfig
+        from bt_utils.obs_camera_capture import ObsCameraCapture, obs_config_from_node_config
+
+        node_config = NodeConfig.from_dict(self._get_obs_source_config())
+        return ObsCameraCapture().capture(
+            obs_config_from_node_config(node_config),
+            self._resolve_capture_region(region),
+        )
+
+    def _create_obs_magnifier(self, owner, canvas, state):
+        from PIL import Image, ImageTk
+
+        zoom_factor = 4
+        size = 150
+        capture_size = max(1, size // zoom_factor)
+        half_capture = capture_size // 2
+        mag = {"window": None, "canvas": None, "label": None, "photo": None}
+
+        def clamp(value, min_value, max_value):
+            return max(min_value, min(value, max_value))
+
+        def hide():
+            if mag["window"] is not None:
+                try:
+                    mag["window"].destroy()
+                except Exception:
+                    pass
+                mag["window"] = None
+                mag["canvas"] = None
+                mag["label"] = None
+                mag["photo"] = None
+
+        def ensure_window():
+            if mag["window"] is not None:
+                return
+            mag["window"] = tk.Toplevel(owner)
+            mag["window"].overrideredirect(True)
+            mag["window"].attributes("-topmost", True)
+            mag["canvas"] = tk.Canvas(
+                mag["window"],
+                width=size,
+                height=size,
+                bg="#000000",
+                highlightthickness=0
+            )
+            mag["canvas"].pack()
+            mag["label"] = tk.Label(
+                mag["window"],
+                text="",
+                font=("Consolas", 9),
+                bg="#2b2b2b",
+                fg="#ffffff",
+                anchor="w",
+                padx=5,
+                pady=2,
+                justify="left",
+                highlightthickness=0
+            )
+            mag["label"].pack(fill="x", expand=False)
+
+        def update(event):
+            image = state.get("image")
+            if image is None:
+                return
+
+            display_w, display_h = state.get("display_size", (image.width, image.height))
+            scale = state.get("scale") or 1.0
+            x = int(clamp(event.x, 0, display_w) / scale)
+            y = int(clamp(event.y, 0, display_h) / scale)
+            x = clamp(x, 0, max(0, image.width - 1))
+            y = clamp(y, 0, max(0, image.height - 1))
+
+            left = x - half_capture
+            top = y - half_capture
+            right = left + capture_size
+            bottom = top + capture_size
+
+            crop = Image.new("RGB", (capture_size, capture_size), "#000000")
+            src_left = clamp(left, 0, image.width)
+            src_top = clamp(top, 0, image.height)
+            src_right = clamp(right, 0, image.width)
+            src_bottom = clamp(bottom, 0, image.height)
+            if src_right > src_left and src_bottom > src_top:
+                crop.paste(
+                    image.crop((src_left, src_top, src_right, src_bottom)),
+                    (src_left - left, src_top - top)
+                )
+
+            ensure_window()
+            resampling = getattr(Image, "Resampling", Image).NEAREST
+            enlarged = crop.resize((size, size), resampling)
+            mag["photo"] = ImageTk.PhotoImage(enlarged)
+            mag["canvas"].delete("all")
+            mag["canvas"].create_image(0, 0, anchor="nw", image=mag["photo"])
+            center = size // 2
+            mag["canvas"].create_line(center, 0, center, size, fill="#ff0000", width=1, dash=(2, 2))
+            mag["canvas"].create_line(0, center, size, center, fill="#ff0000", width=1, dash=(2, 2))
+
+            pixel = image.getpixel((x, y))
+            if isinstance(pixel, int):
+                r, g, b = pixel, pixel, pixel
+            elif len(pixel) == 4:
+                r, g, b, _ = pixel
+            else:
+                r, g, b = pixel[:3]
+            mag["label"].config(text=f"OBS坐标: ({x}, {y})\nRGB({r}, {g}, {b})")
+
+            screen_w = owner.winfo_screenwidth()
+            screen_h = owner.winfo_screenheight()
+            window_x = event.x_root + 20
+            window_y = event.y_root + 20
+            if window_x + size > screen_w:
+                window_x = event.x_root - size - 20
+            if window_y + size + 70 > screen_h:
+                window_y = event.y_root - size - 90
+            mag["window"].geometry(f"+{max(0, window_x)}+{max(0, window_y)}")
+
+        return update, hide
+
+    @staticmethod
+    def _as_bool(value):
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.lower() in ("true", "1", "yes")
+        return bool(value)
+
+
+class OBSScreenshotField(OBSFrameMixin, ScreenshotField):
+    _PREVIEW_REFRESH_MS = 200
+
+    def _take_screenshot(self):
+        from tkinter import messagebox
+
+        try:
+            if not self.app:
+                messagebox.showerror("错误", "应用实例未初始化")
+                return
+
+            if not self._get_project_root():
+                self.app.deiconify()
+                messagebox.showerror("错误", "请先保存项目，再进行OBS截图操作")
+                return
+
+            screenshot = self._capture_obs_frame(None)
+            if not screenshot:
+                messagebox.showerror("错误", "无法从OBS摄像头获取截图")
+                return
+
+            self._open_obs_monitor(screenshot)
+        except Exception as e:
+            if self.app:
+                self.app.deiconify()
+            messagebox.showerror("错误", f"OBS截图失败: {str(e)}")
+
+    def _save_screenshot(self, region):
+        if region is None:
+            self._take_screenshot()
+            return
+
+        try:
+            screenshot = self._capture_obs_frame(region)
+            if not screenshot:
+                messagebox.showerror("错误", "无法从OBS摄像头获取截图")
+                return
+
+            self._save_obs_template(screenshot)
+        except Exception as e:
+            if self.app:
+                self.app.deiconify()
+            messagebox.showerror("错误", f"保存OBS截图失败: {str(e)}")
+
+    def _capture_obs_frame(self, region):
+        return super()._capture_obs_frame(region)
+
+    def _open_obs_monitor(self, initial_image):
+        from PIL import Image, ImageTk
+        from tkinter import messagebox
+
+        monitor = tk.Toplevel(self.app)
+        monitor.title("OBS模板截图监视器")
+        monitor.configure(bg="#1f1f1f")
+        monitor.transient(self.app)
+        monitor.attributes("-topmost", True)
+
+        info_label = tk.Label(
+            monitor,
+            text="在OBS画面中按住鼠标左键拖拽选择模板区域，松开后保存。按Esc取消。",
+            bg="#1f1f1f",
+            fg="#ffffff",
+            padx=10,
+            pady=8,
+            anchor="w"
+        )
+        info_label.pack(fill="x")
+
+        canvas = tk.Canvas(monitor, bg="#000000", highlightthickness=0, cursor="cross")
+        canvas.pack(padx=10, pady=(0, 10))
+
+        state = {
+            "image": initial_image,
+            "photo": None,
+            "scale": 1.0,
+            "display_size": (initial_image.width, initial_image.height),
+            "image_id": None,
+            "rect_id": None,
+            "start": None,
+            "selecting": False,
+            "confirming": False,
+            "closed": False,
+        }
+
+        def get_preview_limit():
+            try:
+                screen_w = monitor.winfo_screenwidth()
+                screen_h = monitor.winfo_screenheight()
+            except Exception:
+                screen_w, screen_h = 1280, 720
+            return max(320, screen_w - 120), max(240, screen_h - 180)
+
+        def clamp(value, min_value, max_value):
+            return max(min_value, min(value, max_value))
+
+        def update_canvas_image(image):
+            max_w, max_h = get_preview_limit()
+            scale = min(max_w / image.width, max_h / image.height, 1.0)
+            display_w = max(1, int(image.width * scale))
+            display_h = max(1, int(image.height * scale))
+
+            if scale < 1.0:
+                resampling = getattr(Image, "Resampling", Image).LANCZOS
+                display_image = image.resize((display_w, display_h), resampling)
+            else:
+                display_image = image
+
+            state["image"] = image
+            state["scale"] = scale
+            state["display_size"] = (display_w, display_h)
+            state["photo"] = ImageTk.PhotoImage(display_image)
+
+            canvas.config(width=display_w, height=display_h)
+            canvas.delete("all")
+            state["image_id"] = canvas.create_image(0, 0, anchor="nw", image=state["photo"])
+            state["rect_id"] = None
+
+        def refresh_preview():
+            if state["closed"]:
+                return
+            if not state["selecting"] and not state["confirming"]:
+                image = self._capture_obs_frame(None)
+                if image:
+                    update_canvas_image(image)
+            monitor.after(self._PREVIEW_REFRESH_MS, refresh_preview)
+
+        magnifier_update, magnifier_hide = self._create_obs_magnifier(monitor, canvas, state)
+
+        def on_mouse_move(event):
+            magnifier_update(event)
+
+        def on_mouse_down(event):
+            magnifier_update(event)
+            width, height = state["display_size"]
+            x = clamp(event.x, 0, width)
+            y = clamp(event.y, 0, height)
+            state["selecting"] = True
+            state["start"] = (x, y)
+            if state["rect_id"]:
+                canvas.delete(state["rect_id"])
+            state["rect_id"] = canvas.create_rectangle(x, y, x, y, outline="#00ff66", width=2)
+
+        def on_mouse_drag(event):
+            if not state["selecting"] or not state["start"]:
+                return
+            magnifier_update(event)
+            width, height = state["display_size"]
+            x = clamp(event.x, 0, width)
+            y = clamp(event.y, 0, height)
+            start_x, start_y = state["start"]
+            canvas.coords(state["rect_id"], start_x, start_y, x, y)
+
+        def on_mouse_up(event):
+            if not state["selecting"] or not state["start"]:
+                return
+
+            width, height = state["display_size"]
+            end_x = clamp(event.x, 0, width)
+            end_y = clamp(event.y, 0, height)
+            start_x, start_y = state["start"]
+            state["selecting"] = False
+            state["start"] = None
+            magnifier_hide()
+
+            left = min(start_x, end_x)
+            top = min(start_y, end_y)
+            right = max(start_x, end_x)
+            bottom = max(start_y, end_y)
+            if right - left < 3 or bottom - top < 3:
+                messagebox.showwarning("警告", "选择的区域太小，请重新选择", parent=monitor)
+                return
+
+            scale = state["scale"] or 1.0
+            image = state["image"]
+            region = (
+                clamp(int(left / scale), 0, image.width),
+                clamp(int(top / scale), 0, image.height),
+                clamp(int(right / scale), 0, image.width),
+                clamp(int(bottom / scale), 0, image.height),
+            )
+            if region[2] <= region[0] or region[3] <= region[1]:
+                messagebox.showwarning("警告", "选择的区域无效，请重新选择", parent=monitor)
+                return
+
+            cropped = image.crop(region)
+            show_confirm_dialog(cropped)
+
+        def show_confirm_dialog(cropped):
+            state["confirming"] = True
+
+            confirm = tk.Toplevel(monitor)
+            confirm.title("确认OBS模板截图")
+            confirm.configure(bg="#1f1f1f")
+            confirm.transient(monitor)
+            confirm.attributes("-topmost", True)
+
+            tk.Label(
+                confirm,
+                text="请确认截取的模板图片，确认后会保存到当前模板路径。",
+                bg="#1f1f1f",
+                fg="#ffffff",
+                padx=10,
+                pady=8,
+                anchor="w"
+            ).pack(fill="x")
+
+            preview_canvas = tk.Canvas(confirm, bg="#000000", highlightthickness=0)
+            preview_canvas.pack(padx=10, pady=(0, 10))
+
+            max_w, max_h = 720, 480
+            scale = min(max_w / cropped.width, max_h / cropped.height, 1.0)
+            preview_w = max(1, int(cropped.width * scale))
+            preview_h = max(1, int(cropped.height * scale))
+            if scale < 1.0:
+                resampling = getattr(Image, "Resampling", Image).LANCZOS
+                preview_image = cropped.resize((preview_w, preview_h), resampling)
+            else:
+                preview_image = cropped
+
+            preview_photo = ImageTk.PhotoImage(preview_image)
+            preview_canvas.config(width=preview_w, height=preview_h)
+            preview_canvas.create_image(0, 0, anchor="nw", image=preview_photo)
+            preview_canvas.image = preview_photo
+
+            button_frame = tk.Frame(confirm, bg="#1f1f1f")
+            button_frame.pack(fill="x", padx=10, pady=(0, 10))
+
+            def close_confirm():
+                state["confirming"] = False
+                try:
+                    confirm.grab_release()
+                except Exception:
+                    pass
+                if confirm.winfo_exists():
+                    confirm.destroy()
+                if not state["closed"] and monitor.winfo_exists():
+                    monitor.grab_set()
+
+            def save_confirmed():
+                close_confirm()
+                close_monitor()
+                self._save_obs_template(cropped)
+
+            def reselect():
+                close_confirm()
+                if state["rect_id"]:
+                    canvas.delete(state["rect_id"])
+                    state["rect_id"] = None
+
+            def cancel_all():
+                close_confirm()
+                close_monitor()
+
+            tk.Button(button_frame, text="保存", width=10, command=save_confirmed).pack(side="right", padx=(8, 0))
+            tk.Button(button_frame, text="重新选择", width=10, command=reselect).pack(side="right", padx=(8, 0))
+            tk.Button(button_frame, text="取消", width=10, command=cancel_all).pack(side="right")
+
+            confirm.protocol("WM_DELETE_WINDOW", reselect)
+            confirm.bind("<Escape>", lambda event: reselect())
+            confirm.update_idletasks()
+            try:
+                width = confirm.winfo_width()
+                height = confirm.winfo_height()
+                x = monitor.winfo_rootx() + max(0, (monitor.winfo_width() - width) // 2)
+                y = monitor.winfo_rooty() + max(0, (monitor.winfo_height() - height) // 2)
+                confirm.geometry(f"+{x}+{y}")
+            except Exception:
+                pass
+            confirm.focus_set()
+            confirm.grab_set()
+
+        def close_monitor(event=None):
+            state["closed"] = True
+            magnifier_hide()
+            try:
+                monitor.grab_release()
+            except Exception:
+                pass
+            if monitor.winfo_exists():
+                monitor.destroy()
+
+        canvas.bind("<Motion>", on_mouse_move)
+        canvas.bind("<Button-1>", on_mouse_down)
+        canvas.bind("<B1-Motion>", on_mouse_drag)
+        canvas.bind("<ButtonRelease-1>", on_mouse_up)
+        monitor.bind("<Escape>", close_monitor)
+        monitor.protocol("WM_DELETE_WINDOW", close_monitor)
+
+        update_canvas_image(initial_image)
+        monitor.update_idletasks()
+        try:
+            width = monitor.winfo_width()
+            height = monitor.winfo_height()
+            screen_w = monitor.winfo_screenwidth()
+            screen_h = monitor.winfo_screenheight()
+            x = max(0, (screen_w - width) // 2)
+            y = max(0, (screen_h - height) // 2)
+            monitor.geometry(f"+{x}+{y}")
+        except Exception:
+            pass
+        monitor.focus_set()
+        monitor.grab_set()
+        monitor.after(self._PREVIEW_REFRESH_MS, refresh_preview)
+
+    def _save_obs_template(self, screenshot):
+        import os
+        import time
+        from tkinter import messagebox
+
+        try:
+            project_root = self._get_project_root()
+            if not project_root:
+                self.app.deiconify()
+                messagebox.showerror("错误", "请先保存项目，再进行OBS截图操作")
+                return
+
+            image_dir = os.path.join(project_root, "images", "templates")
+            if not os.path.exists(image_dir):
+                os.makedirs(image_dir)
+
+            if not screenshot:
+                messagebox.showerror("错误", "无法从OBS摄像头获取截图")
+                return
+
+            timestamp = time.strftime("%Y%m%d_%H%M%S")
+            filename = f"obs_template_{timestamp}.png"
+            save_path = os.path.join(image_dir, filename)
+            screenshot.save(save_path)
+
+            from bt_utils.path_resolver import PathResolver
+            resolver = PathResolver(project_root)
+            relative_path = resolver.to_relative(save_path)
+
+            self.full_path = relative_path
+            self.var.set(filename)
+            self.on_change(self.key, relative_path)
+            messagebox.showinfo("成功", f"OBS截图已保存到:\n{relative_path}")
+        except Exception as e:
+            if self.app:
+                self.app.deiconify()
+            messagebox.showerror("错误", f"保存OBS截图失败: {str(e)}")
+
+    def _get_panel_config(self):
+        parent = self.master
+        while parent is not None:
+            if hasattr(parent, "_get_current_config"):
+                return parent._get_current_config()
+            parent = getattr(parent, "master", None)
+        return {}
+
+
+class OBSRegionField(OBSFrameMixin, FieldWidget):
+    _PREVIEW_REFRESH_MS = 200
+
+    def __init__(self, master, label: str, key: str, on_change: Callable,
+                 app=None, **kwargs):
+        self.app = app
+        super().__init__(master, label, key, on_change, **kwargs)
+        self._create_widget()
+
+    def _create_widget(self):
+        input_frame = ctk.CTkFrame(self, fg_color="transparent")
+        input_frame.pack(fill="x")
+
+        self.var = tk.StringVar(value="")
+        self.entry = ctk.CTkEntry(
+            input_frame,
+            textvariable=self.var,
+            font=Theme.get_font('sm'),
+            height=Theme.DIMENSIONS['input_height'],
+            fg_color=self._dark_colors['bg_tertiary'],
+            border_color=self._dark_colors['border'],
+            text_color=self._dark_colors['text_primary'],
+            corner_radius=Theme.DIMENSIONS['button_corner_radius']
+        )
+        self.entry.pack(side="left", fill="x", expand=True, padx=(0, Theme.DIMENSIONS['spacing_xs']))
+        self.entry.bind("<FocusOut>", lambda e: self._parse_and_save())
+        self.entry.bind("<Return>", self._on_return)
+
+        self.select_btn = ctk.CTkButton(
+            input_frame,
+            text="框选",
+            font=Theme.get_font('sm'),
+            width=60,
+            height=Theme.DIMENSIONS['input_height'],
+            fg_color=self._dark_colors['primary'],
+            hover_color=self._dark_colors['primary_hover'],
+            corner_radius=Theme.DIMENSIONS['button_corner_radius'],
+        )
+        self.select_btn.pack(side="right")
+        self.select_btn.bind("<ButtonRelease-1>", lambda e: self._start_selection())
+
+    def _on_return(self, event):
+        self._parse_and_save()
+        self.entry.selection_clear()
+        self.master.focus_set()
+        return "break"
+
+    def _parse_and_save(self):
+        self.on_change(self.key, self.get_value())
+
+    def set_value(self, value: Any):
+        if isinstance(value, (list, tuple)):
+            self.var.set(",".join(str(item) for item in value))
+        else:
+            self.var.set(str(value or ""))
+
+    def get_value(self) -> Any:
+        text = self.var.get().strip()
+        if not text:
+            return None
+        try:
+            parts = [int(part.strip()) for part in text.split(",")]
+            if len(parts) == 4:
+                return parts
+        except (TypeError, ValueError):
+            pass
+        return text
+
+    def _start_selection(self):
+        from tkinter import messagebox
+
+        try:
+            if not self.app:
+                messagebox.showerror("错误", "应用实例未初始化")
+                return
+
+            screenshot = self._capture_obs_frame(None)
+            if not screenshot:
+                messagebox.showerror("错误", "无法从OBS摄像头获取画面")
+                return
+
+            self._open_obs_region_selector(screenshot)
+        except Exception as e:
+            messagebox.showerror("错误", f"OBS区域框选失败: {str(e)}")
+
+    def _capture_obs_frame(self, region):
+        return super()._capture_obs_frame(region)
+
+    def _open_obs_region_selector(self, initial_image):
+        from PIL import Image, ImageTk
+        from tkinter import messagebox
+
+        monitor = tk.Toplevel(self.app)
+        monitor.title("OBS检测区域框选")
+        monitor.configure(bg="#1f1f1f")
+        monitor.transient(self.app)
+        monitor.attributes("-topmost", True)
+
+        info_label = tk.Label(
+            monitor,
+            text="在OBS画面中按住鼠标左键拖拽选择检测区域，松开后确认。按Esc取消。",
+            bg="#1f1f1f",
+            fg="#ffffff",
+            padx=10,
+            pady=8,
+            anchor="w"
+        )
+        info_label.pack(fill="x")
+
+        canvas = tk.Canvas(monitor, bg="#000000", highlightthickness=0, cursor="cross")
+        canvas.pack(padx=10, pady=(0, 10))
+
+        state = {
+            "image": initial_image,
+            "photo": None,
+            "scale": 1.0,
+            "display_size": (initial_image.width, initial_image.height),
+            "image_id": None,
+            "rect_id": None,
+            "start": None,
+            "selecting": False,
+            "confirming": False,
+            "closed": False,
+        }
+
+        def get_preview_limit():
+            try:
+                screen_w = monitor.winfo_screenwidth()
+                screen_h = monitor.winfo_screenheight()
+            except Exception:
+                screen_w, screen_h = 1280, 720
+            return max(320, screen_w - 120), max(240, screen_h - 180)
+
+        def clamp(value, min_value, max_value):
+            return max(min_value, min(value, max_value))
+
+        def update_canvas_image(image):
+            max_w, max_h = get_preview_limit()
+            scale = min(max_w / image.width, max_h / image.height, 1.0)
+            display_w = max(1, int(image.width * scale))
+            display_h = max(1, int(image.height * scale))
+
+            if scale < 1.0:
+                resampling = getattr(Image, "Resampling", Image).LANCZOS
+                display_image = image.resize((display_w, display_h), resampling)
+            else:
+                display_image = image
+
+            state["image"] = image
+            state["scale"] = scale
+            state["display_size"] = (display_w, display_h)
+            state["photo"] = ImageTk.PhotoImage(display_image)
+
+            canvas.config(width=display_w, height=display_h)
+            canvas.delete("all")
+            state["image_id"] = canvas.create_image(0, 0, anchor="nw", image=state["photo"])
+            state["rect_id"] = None
+
+        def refresh_preview():
+            if state["closed"]:
+                return
+            if not state["selecting"] and not state["confirming"]:
+                image = self._capture_obs_frame(None)
+                if image:
+                    update_canvas_image(image)
+            monitor.after(self._PREVIEW_REFRESH_MS, refresh_preview)
+
+        magnifier_update, magnifier_hide = self._create_obs_magnifier(monitor, canvas, state)
+
+        def on_mouse_move(event):
+            magnifier_update(event)
+
+        def on_mouse_down(event):
+            magnifier_update(event)
+            width, height = state["display_size"]
+            x = clamp(event.x, 0, width)
+            y = clamp(event.y, 0, height)
+            state["selecting"] = True
+            state["start"] = (x, y)
+            if state["rect_id"]:
+                canvas.delete(state["rect_id"])
+            state["rect_id"] = canvas.create_rectangle(x, y, x, y, outline="#00ff66", width=2)
+
+        def on_mouse_drag(event):
+            if not state["selecting"] or not state["start"]:
+                return
+            magnifier_update(event)
+            width, height = state["display_size"]
+            x = clamp(event.x, 0, width)
+            y = clamp(event.y, 0, height)
+            start_x, start_y = state["start"]
+            canvas.coords(state["rect_id"], start_x, start_y, x, y)
+
+        def on_mouse_up(event):
+            if not state["selecting"] or not state["start"]:
+                return
+
+            width, height = state["display_size"]
+            end_x = clamp(event.x, 0, width)
+            end_y = clamp(event.y, 0, height)
+            start_x, start_y = state["start"]
+            state["selecting"] = False
+            state["start"] = None
+            magnifier_hide()
+
+            left = min(start_x, end_x)
+            top = min(start_y, end_y)
+            right = max(start_x, end_x)
+            bottom = max(start_y, end_y)
+            if right - left < 3 or bottom - top < 3:
+                messagebox.showwarning("警告", "选择的区域太小，请重新选择", parent=monitor)
+                return
+
+            scale = state["scale"] or 1.0
+            image = state["image"]
+            region = (
+                clamp(int(left / scale), 0, image.width),
+                clamp(int(top / scale), 0, image.height),
+                clamp(int(right / scale), 0, image.width),
+                clamp(int(bottom / scale), 0, image.height),
+            )
+            if region[2] <= region[0] or region[3] <= region[1]:
+                messagebox.showwarning("警告", "选择的区域无效，请重新选择", parent=monitor)
+                return
+
+            show_confirm_dialog(region, image.crop(region))
+
+        def show_confirm_dialog(region, cropped):
+            state["confirming"] = True
+
+            confirm = tk.Toplevel(monitor)
+            confirm.title("确认OBS检测区域")
+            confirm.configure(bg="#1f1f1f")
+            confirm.transient(monitor)
+            confirm.attributes("-topmost", True)
+
+            tk.Label(
+                confirm,
+                text=f"确认使用检测区域: {region[0]},{region[1]},{region[2]},{region[3]}",
+                bg="#1f1f1f",
+                fg="#ffffff",
+                padx=10,
+                pady=8,
+                anchor="w"
+            ).pack(fill="x")
+
+            preview_canvas = tk.Canvas(confirm, bg="#000000", highlightthickness=0)
+            preview_canvas.pack(padx=10, pady=(0, 10))
+
+            max_w, max_h = 720, 480
+            scale = min(max_w / cropped.width, max_h / cropped.height, 1.0)
+            preview_w = max(1, int(cropped.width * scale))
+            preview_h = max(1, int(cropped.height * scale))
+            if scale < 1.0:
+                resampling = getattr(Image, "Resampling", Image).LANCZOS
+                preview_image = cropped.resize((preview_w, preview_h), resampling)
+            else:
+                preview_image = cropped
+
+            preview_photo = ImageTk.PhotoImage(preview_image)
+            preview_canvas.config(width=preview_w, height=preview_h)
+            preview_canvas.create_image(0, 0, anchor="nw", image=preview_photo)
+            preview_canvas.image = preview_photo
+
+            button_frame = tk.Frame(confirm, bg="#1f1f1f")
+            button_frame.pack(fill="x", padx=10, pady=(0, 10))
+
+            def close_confirm():
+                state["confirming"] = False
+                try:
+                    confirm.grab_release()
+                except Exception:
+                    pass
+                if confirm.winfo_exists():
+                    confirm.destroy()
+                if not state["closed"] and monitor.winfo_exists():
+                    monitor.grab_set()
+
+            def use_region():
+                self.var.set(f"{region[0]},{region[1]},{region[2]},{region[3]}")
+                self.on_change(self.key, list(region))
+                close_confirm()
+                close_monitor()
+
+            def reselect():
+                close_confirm()
+                if state["rect_id"]:
+                    canvas.delete(state["rect_id"])
+                    state["rect_id"] = None
+
+            def cancel_all():
+                close_confirm()
+                close_monitor()
+
+            tk.Button(button_frame, text="使用区域", width=10, command=use_region).pack(side="right", padx=(8, 0))
+            tk.Button(button_frame, text="重新选择", width=10, command=reselect).pack(side="right", padx=(8, 0))
+            tk.Button(button_frame, text="取消", width=10, command=cancel_all).pack(side="right")
+
+            confirm.protocol("WM_DELETE_WINDOW", reselect)
+            confirm.bind("<Escape>", lambda event: reselect())
+            confirm.update_idletasks()
+            try:
+                width = confirm.winfo_width()
+                height = confirm.winfo_height()
+                x = monitor.winfo_rootx() + max(0, (monitor.winfo_width() - width) // 2)
+                y = monitor.winfo_rooty() + max(0, (monitor.winfo_height() - height) // 2)
+                confirm.geometry(f"+{x}+{y}")
+            except Exception:
+                pass
+            confirm.focus_set()
+            confirm.grab_set()
+
+        def close_monitor(event=None):
+            state["closed"] = True
+            magnifier_hide()
+            try:
+                monitor.grab_release()
+            except Exception:
+                pass
+            if monitor.winfo_exists():
+                monitor.destroy()
+
+        canvas.bind("<Motion>", on_mouse_move)
+        canvas.bind("<Button-1>", on_mouse_down)
+        canvas.bind("<B1-Motion>", on_mouse_drag)
+        canvas.bind("<ButtonRelease-1>", on_mouse_up)
+        monitor.bind("<Escape>", close_monitor)
+        monitor.protocol("WM_DELETE_WINDOW", close_monitor)
+
+        update_canvas_image(initial_image)
+        monitor.update_idletasks()
+        try:
+            width = monitor.winfo_width()
+            height = monitor.winfo_height()
+            screen_w = monitor.winfo_screenwidth()
+            screen_h = monitor.winfo_screenheight()
+            x = max(0, (screen_w - width) // 2)
+            y = max(0, (screen_h - height) // 2)
+            monitor.geometry(f"+{x}+{y}")
+        except Exception:
+            pass
+        monitor.focus_set()
+        monitor.grab_set()
+        monitor.after(self._PREVIEW_REFRESH_MS, refresh_preview)
+
+    def _get_panel_config(self):
+        parent = self.master
+        while parent is not None:
+            if hasattr(parent, "_get_current_config"):
+                return parent._get_current_config()
+            parent = getattr(parent, "master", None)
+        return {}
+
+
+class SerialPortField(FieldWidget):
+    def __init__(self, master, label: str, key: str, on_change: Callable, **kwargs):
+        self._ports = []
+        self._display_to_port = {}
+        super().__init__(master, label, key, on_change, **kwargs)
+        self._create_widget()
+
+    def _create_widget(self):
+        input_frame = ctk.CTkFrame(self, fg_color="transparent")
+        input_frame.pack(fill="x")
+
+        self.var = tk.StringVar(value="")
+
+        self.refresh_btn = ctk.CTkButton(
+            input_frame,
+            text="刷新",
+            font=Theme.get_font('sm'),
+            width=50,
+            height=Theme.DIMENSIONS['input_height'],
+            fg_color=self._dark_colors['info'],
+            hover_color=self._dark_colors['info_hover'],
+            corner_radius=Theme.DIMENSIONS['button_corner_radius'],
+            command=self.refresh_options
+        )
+        self.refresh_btn.pack(side="right", padx=(Theme.DIMENSIONS['spacing_xs'], 0))
+
+        self.menu = ctk.CTkOptionMenu(
+            input_frame,
+            variable=self.var,
+            values=[],
+            font=Theme.get_font('sm'),
+            height=Theme.DIMENSIONS['input_height'],
+            fg_color=self._dark_colors['bg_tertiary'],
+            button_color=self._dark_colors['border'],
+            button_hover_color=self._dark_colors['node_selected'],
+            text_color=self._dark_colors['text_primary'],
+            corner_radius=Theme.DIMENSIONS['button_corner_radius'],
+            command=self._on_selected
+        )
+        self.menu.pack(side="left", fill="x", expand=True)
+        self.refresh_options()
+
+    def refresh_options(self):
+        current_port = self.get_value()
+        try:
+            from bt_utils.ch9392_serial import list_serial_ports
+            self._ports = list_serial_ports()
+        except Exception:
+            self._ports = []
+
+        self._display_to_port = {}
+        display_values = []
+        for item in self._ports:
+            port = item.get("port", "")
+            if not port:
+                continue
+            name = item.get("name", "未知串口") or "未知串口"
+            display = f"{port} {name}"
+            self._display_to_port[display] = port
+            display_values.append(display)
+
+        if current_port and current_port not in self._display_to_port.values():
+            display = f"{current_port} 未知串口"
+            self._display_to_port[display] = current_port
+            display_values.insert(0, display)
+
+        if not display_values:
+            display_values = ["未检测到串口"]
+
+        self.menu.configure(values=display_values)
+        if current_port:
+            for display, port in self._display_to_port.items():
+                if port == current_port:
+                    self.var.set(display)
+                    break
+        else:
+            self.var.set(display_values[0])
+
+    def _on_selected(self, choice: str):
+        port = self._display_to_port.get(choice, "")
+        self.on_change(self.key, port)
+
+    def set_value(self, value: Any):
+        port = str(value or "")
+        if port and port not in self._display_to_port.values():
+            display = f"{port} 未知串口"
+            self._display_to_port[display] = port
+            current_values = list(self._display_to_port.keys())
+            if "未检测到串口" in current_values:
+                current_values.remove("未检测到串口")
+            self.menu.configure(values=current_values)
+        if port:
+            for display, item_port in self._display_to_port.items():
+                if item_port == port:
+                    self.var.set(display)
+                    return
+        elif self.var.get() == "未检测到串口":
+            return
+
+    def get_value(self) -> Any:
+        return self._display_to_port.get(self.var.get(), "")
+
+
+class CH9392ConfigField(FileField):
+    def _browse(self):
+        initial_dir = os.path.dirname(self.full_path) if self.full_path else os.path.dirname(DEFAULT_CH9392_CONFIG_PATH)
+        file_path = filedialog.askopenfilename(
+            initialdir=initial_dir,
+            title="选择CH9392配置文件",
+            filetypes=[("JSON文件", "*.json"), ("所有文件", "*.*")]
+        )
+        if not file_path:
+            return
+        self.full_path = file_path
+        self.var.set(os.path.basename(file_path))
+        self.on_change(self.key, file_path)
+
+    def set_value(self, value: Any):
+        super().set_value(value or DEFAULT_CH9392_CONFIG_PATH)
+
+
+class CommandTableButtonField(FieldWidget):
+    def __init__(self, master, label: str, key: str, on_change: Callable, app=None, **kwargs):
+        self.app = app
+        super().__init__(master, label, key, on_change, **kwargs)
+        self._create_widget()
+
+    def _create_widget(self):
+        self.btn = ctk.CTkButton(
+            self,
+            text="查看指令发送表",
+            font=Theme.get_font('sm'),
+            height=Theme.DIMENSIONS['input_height'],
+            fg_color=self._dark_colors['info'],
+            hover_color=self._dark_colors['info_hover'],
+            corner_radius=Theme.DIMENSIONS['button_corner_radius'],
+            command=self._open_table
+        )
+        self.btn.pack(anchor="w")
+
+    def _open_table(self):
+        from tkinter import messagebox
+
+        path = self._get_config_path()
+        if not path or not os.path.exists(path):
+            messagebox.showerror("错误", f"指令发送表不存在:\n{path}")
+            return
+
+        try:
+            import platform
+            import subprocess
+            if platform.system() == "Windows":
+                os.startfile(path)
+            elif platform.system() == "Darwin":
+                subprocess.run(["open", path])
+            else:
+                subprocess.run(["xdg-open", path])
+        except Exception as e:
+            messagebox.showerror("错误", f"打开指令发送表失败: {e}")
+
+    def _get_config_path(self):
+        parent = self.master
+        while parent is not None:
+            if hasattr(parent, "_get_current_config"):
+                config = parent._get_current_config()
+                path = config.get("ch9392_config_path") or DEFAULT_CH9392_CONFIG_PATH
+                if isinstance(path, str) and path.startswith("./"):
+                    project_root = self._get_project_root()
+                    if project_root:
+                        return os.path.normpath(os.path.join(project_root, path[2:]))
+                return path
+            parent = getattr(parent, "master", None)
+        return DEFAULT_CH9392_CONFIG_PATH
+
+    def _get_project_root(self):
+        if self.app and hasattr(self.app, 'behavior_tree'):
+            editor = self.app.behavior_tree
+            if hasattr(editor, 'project_root') and editor.project_root:
+                return editor.project_root
+        return None
+
+    def set_value(self, value: Any):
+        pass
+
+    def get_value(self) -> Any:
+        return None
+
+
+class TestKeyButtonField(FieldWidget):
+    def __init__(self, master, label: str, key: str, on_change: Callable, **kwargs):
+        super().__init__(master, label, key, on_change, **kwargs)
+        self._create_widget()
+
+    def _create_widget(self):
+        self.btn = ctk.CTkButton(
+            self,
+            text="测试按键",
+            font=Theme.get_font('sm'),
+            height=Theme.DIMENSIONS['input_height'],
+            fg_color=self._dark_colors['success'],
+            hover_color=self._dark_colors['success_hover'],
+            corner_radius=Theme.DIMENSIONS['button_corner_radius'],
+            command=self._on_test
+        )
+        self.btn.pack(anchor="w")
+
+    def _on_test(self):
+        config = self._get_current_config()
+        serial_port = config.get("serial_port", "")
+        key = config.get("key", "")
+        action = config.get("action", "press")
+        duration = config.get("duration", 100)
+        duration_random = config.get("duration_random", 0)
+        baudrate = config.get("serial_baudrate", 9600)
+        command_config = config.get("ch9392_config_path", "")
+
+        if not serial_port:
+            messagebox.showwarning("警告", "未选择串口设备")
+            return
+        if not key:
+            messagebox.showwarning("警告", "未配置按键")
+            return
+
+        self.btn.configure(state="disabled", text="测试中...")
+
+        def run_test():
+            try:
+                from bt_utils.ch9392_serial import CH9392SerialManager
+                from bt_utils.helpers import get_random_duration
+
+                sent = CH9392SerialManager().send_key(
+                    port=serial_port,
+                    key=key,
+                    action=action,
+                    duration_ms=get_random_duration(int(duration or 0), int(duration_random or 0)),
+                    config_path=command_config,
+                    baudrate=int(baudrate or 0),
+                )
+                if sent:
+                    self.after(0, lambda: messagebox.showinfo("成功", f"已通过 {serial_port} 发送 {key} {action}"))
+                else:
+                    self.after(0, lambda: messagebox.showerror("失败", f"打开串口失败，未发送指令: {serial_port}"))
+            except Exception as e:
+                self.after(0, lambda e=e: messagebox.showerror("错误", f"测试按键失败: {e}"))
+            finally:
+                self.after(0, lambda: self.btn.configure(state="normal", text="测试按键"))
+
+        threading.Thread(target=run_test, daemon=True).start()
+
+    def _get_current_config(self) -> Dict[str, Any]:
+        parent = self.master
+        while parent is not None:
+            if hasattr(parent, "_get_current_config"):
+                return parent._get_current_config()
+            parent = getattr(parent, "master", None)
+        return {}
+
+    def set_value(self, value: Any):
+        pass
+
+    def get_value(self) -> Any:
+        return None
 
 
 class KeyField(FieldWidget):
@@ -2900,7 +4251,7 @@ class PropertyPanel(ctk.CTkFrame):
             decorator_fields = []
             if node_type in CONDITION_NODES:
                 decorator_fields = CONDITION_DECORATOR_FIELDS
-            elif node_type in ACTION_NODES:
+            elif node_type in ACTION_NODES or node_type in OBS_ACTION_NODES:
                 decorator_fields = ACTION_DECORATOR_FIELDS
             elif node_type in COMPOSITE_NODES or node_type == "StartNode":
                 decorator_fields = COMPOSITE_DECORATOR_FIELDS
@@ -3078,6 +4429,8 @@ class PropertyPanel(ctk.CTkFrame):
                 ctx._is_running = True
                 ctx.blackboard = Blackboard()
                 ctx._bound_window = None
+                ctx._obs_capture_config = None
+                ctx._obs_work_region = None
                 
                 if app and hasattr(app, 'behavior_tree'):
                     editor = app.behavior_tree
@@ -3089,22 +4442,39 @@ class PropertyPanel(ctk.CTkFrame):
                     if hasattr(editor, 'get_start_node'):
                         start_node = editor.get_start_node()
                         if start_node:
-                            bind_window = getattr(start_node, 'bind_window', False)
-                            if bind_window:
-                                window_title = getattr(start_node, 'window_title', '')
-                                window_pid = getattr(start_node, 'window_pid', 0)
-                                from bt_utils.window_manager import WindowManager
-                                hwnd, _ = WindowManager.find_window_smart(
-                                    window_pid if window_pid > 0 else None,
-                                    window_title
+                            use_obs_work_region = getattr(start_node, 'use_obs_work_region', False)
+                            if use_obs_work_region:
+                                from bt_utils.obs_camera_capture import (
+                                    obs_config_from_node_config,
+                                    parse_region,
                                 )
-                                if hwnd:
-                                    ctx._bound_window = hwnd
+                                ctx._obs_capture_config = obs_config_from_node_config(start_node.config)
+                                ctx._obs_work_region = parse_region(start_node.config.get("obs_work_region", None))
+                            else:
+                                bind_window = getattr(start_node, 'bind_window', False)
+                                if bind_window:
+                                    window_title = getattr(start_node, 'window_title', '')
+                                    window_pid = getattr(start_node, 'window_pid', 0)
+                                    from bt_utils.window_manager import WindowManager
+                                    hwnd, _ = WindowManager.find_window_smart(
+                                        window_pid if window_pid > 0 else None,
+                                        window_title
+                                    )
+                                    if hwnd:
+                                        ctx._bound_window = hwnd
                 else:
                     ctx._project_root = None
             
             def get_screenshot(ctx, region=None):
-                if ctx._bound_window:
+                if ctx._obs_capture_config:
+                    from bt_utils.obs_camera_capture import ObsCameraCapture
+                    screenshot = ObsCameraCapture().capture(
+                        ctx._obs_capture_config,
+                        ctx._resolve_obs_capture_region(region)
+                    )
+                    ctx._screenshot = screenshot
+                    return screenshot
+                elif ctx._bound_window:
                     from bt_utils.window_capture import WindowCapture
                     if ctx._screenshot is None:
                         ctx._screenshot = WindowCapture.capture_window(ctx._bound_window)
@@ -3129,6 +4499,51 @@ class PropertyPanel(ctk.CTkFrame):
             
             def get_bound_window(ctx):
                 return ctx._bound_window
+
+            def configure_obs_capture(ctx, config, work_region=None):
+                ctx._obs_capture_config = dict(config) if config else None
+                ctx._obs_work_region = tuple(work_region) if work_region else None
+                ctx._screenshot = None
+
+            def has_obs_capture(ctx):
+                return ctx._obs_capture_config is not None
+
+            def get_obs_work_region(ctx):
+                return ctx._obs_work_region
+
+            def get_screenshot_default_region(ctx):
+                if not ctx._obs_work_region:
+                    return None
+                left, top, right, bottom = ctx._obs_work_region
+                return 0, 0, max(0, right - left), max(0, bottom - top)
+
+            def obs_to_frame_position(ctx, position):
+                if not position or not ctx._obs_work_region:
+                    return position
+                left, top, _, _ = ctx._obs_work_region
+                return position[0] + left, position[1] + top
+
+            def _resolve_obs_capture_region(ctx, region=None):
+                if not ctx._obs_work_region:
+                    return tuple(region) if region else None
+
+                work_left, work_top, work_right, work_bottom = ctx._obs_work_region
+                if not region:
+                    return ctx._obs_work_region
+
+                left, top, right, bottom = (int(value) for value in region)
+                resolved = (
+                    work_left + left,
+                    work_top + top,
+                    work_left + right,
+                    work_top + bottom,
+                )
+                return (
+                    max(work_left, min(resolved[0], work_right)),
+                    max(work_top, min(resolved[1], work_bottom)),
+                    max(work_left, min(resolved[2], work_right)),
+                    max(work_top, min(resolved[3], work_bottom)),
+                )
             
             def resolve_path(ctx, relative_path):
                 if relative_path.startswith("./") and ctx._project_root:
@@ -3152,6 +4567,11 @@ class PropertyPanel(ctk.CTkFrame):
             "NumberConditionNode": "bt_nodes.conditions.number:NumberConditionNode",
             "VariableConditionNode": "bt_nodes.conditions.variable:VariableConditionNode",
             "TextExtractNode": "bt_nodes.conditions.text_extract:TextExtractNode",
+            "OBSImageConditionNode": "bt_nodes.obs_support.conditions:OBSImageConditionNode",
+            "OBSColorConditionNode": "bt_nodes.obs_support.conditions:OBSColorConditionNode",
+            "OBSOCRConditionNode": "bt_nodes.obs_support.conditions:OBSOCRConditionNode",
+            "OBSNumberConditionNode": "bt_nodes.obs_support.conditions:OBSNumberConditionNode",
+            "OBSTextExtractNode": "bt_nodes.obs_support.conditions:OBSTextExtractNode",
         }
         
         if node_type not in node_map:
@@ -3168,7 +4588,9 @@ class PropertyPanel(ctk.CTkFrame):
         if images_dir and context._screenshot:
             screenshot = context._screenshot.copy()
             
-            if context._bound_window:
+            if node_type.startswith("OBS") or context._obs_capture_config:
+                offset_x, offset_y = 0, 0
+            elif context._bound_window:
                 offset_x, offset_y = 0, 0
             else:
                 try:
@@ -3285,6 +4707,10 @@ class PropertyPanel(ctk.CTkFrame):
             field_widget = BoolField(container, label, key, self._on_field_change, default=field.get("default", False))
         elif field_type == "region":
             field_widget = RegionField(container, label, key, self._on_field_change, self.app)
+        elif field_type == "coord2":
+            field_widget = CoordTextField(container, label, key, self._on_field_change, parts_count=2)
+        elif field_type == "coord4":
+            field_widget = CoordTextField(container, label, key, self._on_field_change, parts_count=4)
         elif field_type == "file":
             field_widget = FileField(
                 container, label, key, self._on_field_change,
@@ -3305,6 +4731,28 @@ class PropertyPanel(ctk.CTkFrame):
                 app=self.app,
                 width=field.get("width")
             )
+        elif field_type == "obs_screenshot":
+            field_widget = OBSScreenshotField(
+                container, label, key, self._on_field_change,
+                filetypes=field.get("filetypes", [("所有文件", "*.*")]),
+                app=self.app,
+                width=field.get("width")
+            )
+        elif field_type == "obs_region":
+            field_widget = OBSRegionField(container, label, key, self._on_field_change, app=self.app)
+        elif field_type == "serial_port":
+            field_widget = SerialPortField(container, label, key, self._on_field_change)
+        elif field_type == "ch9392_config":
+            field_widget = CH9392ConfigField(
+                container, label, key, self._on_field_change,
+                filetypes=field.get("filetypes", [("JSON文件", "*.json"), ("所有文件", "*.*")]),
+                app=self.app,
+                width=field.get("width")
+            )
+        elif field_type == "command_table_button":
+            field_widget = CommandTableButtonField(container, label, key, self._on_field_change, app=self.app)
+        elif field_type == "test_key_button":
+            field_widget = TestKeyButtonField(container, label, key, self._on_field_change)
         elif field_type == "key":
             field_widget = KeyField(container, label, key, self._on_field_change)
         elif field_type == "position":
@@ -3435,6 +4883,9 @@ class PropertyPanel(ctk.CTkFrame):
         if key in self._hidden_values:
             self._hidden_values[key] = value
 
+        if self.current_node_type == "StartNode":
+            self._apply_start_node_exclusive_options(key, value)
+
         if self.on_change and self.current_node_id:
             self.on_change(self.current_node_id, key, value)
 
@@ -3442,6 +4893,25 @@ class PropertyPanel(ctk.CTkFrame):
                 param_name = key[len("_aut_param_"):]
                 set_marker = f"_aut_param_set_{param_name}"
                 self.on_change(self.current_node_id, set_marker, True)
+
+        self._update_dependent_fields_visibility(key)
+
+    def _apply_start_node_exclusive_options(self, key: str, value: Any):
+        if key == "bind_window" and bool(value):
+            self._set_related_field_value("use_obs_work_region", False)
+        elif key == "use_obs_work_region" and bool(value):
+            self._set_related_field_value("bind_window", False)
+
+    def _set_related_field_value(self, key: str, value: Any):
+        if key in self._hidden_values:
+            self._hidden_values[key] = value
+
+        widget = self.widgets.get(key)
+        if widget and hasattr(widget, 'set_value'):
+            widget.set_value(value)
+
+        if self.on_change and self.current_node_id:
+            self.on_change(self.current_node_id, key, value)
 
         self._update_dependent_fields_visibility(key)
     

@@ -1120,6 +1120,10 @@ class ConditionNode(Node):
             region = self._parse_region(self.config.get("region", None))
             if region is None:
                 region = self._get_fallback_region(context)
+            if region is None and context:
+                default_region_getter = getattr(context, "get_screenshot_default_region", None)
+                if callable(default_region_getter):
+                    region = default_region_getter()
             return region
 
     def _get_fallback_region(self, context):
@@ -1331,9 +1335,11 @@ class StartNode(CompositeNode):
         super().__init__(node_id, config)
         self._is_protected = True
         self.bind_window = self.config.get_bool("bind_window", False)
+        self.use_obs_work_region = self.config.get_bool("use_obs_work_region", False)
         self.window_title = self.config.get("window_title", "")
         self.window_pid = self.config.get_int("window_pid", 0)
         self._window_bound = False
+        self._obs_configured = False
     
     def tick(self, context: "ExecutionContext") -> NodeStatus:
         """顺序执行所有子节点,失败后继续执行
@@ -1351,12 +1357,7 @@ class StartNode(CompositeNode):
         return self._execute_with_decorators(context, self._tick_internal)
     
     def _tick_internal(self, context: "ExecutionContext") -> NodeStatus:
-
-        bind_window = self.config.get_bool("bind_window", False)
-        window_title = self.config.get("window_title", "")
-        if bind_window and window_title and not self._window_bound:
-            self._bind_window_to_context(context)
-            self._window_bound = True
+        self._prepare_context(context)
 
         if not self.children:
             LogManager.instance().log_success(
@@ -1416,8 +1417,42 @@ class StartNode(CompositeNode):
         """重置节点状态"""
         super().reset(reset_counters)
         self._window_bound = False
+        self._obs_configured = False
         for child in self.children:
             child.reset()
+
+    def _prepare_context(self, context: "ExecutionContext") -> None:
+        use_obs_work_region = self.config.get_bool("use_obs_work_region", False)
+        if use_obs_work_region:
+            if not self._obs_configured:
+                self._configure_obs_capture(context)
+                self._obs_configured = True
+            return
+
+        bind_window = self.config.get_bool("bind_window", False)
+        window_title = self.config.get("window_title", "")
+        if bind_window and window_title and not self._window_bound:
+            self._bind_window_to_context(context)
+            self._window_bound = True
+
+    def _configure_obs_capture(self, context: "ExecutionContext") -> None:
+        from bt_utils.obs_camera_capture import (
+            obs_config_from_node_config,
+            parse_region,
+        )
+
+        obs_config = obs_config_from_node_config(self.config)
+        work_region = parse_region(self.config.get("obs_work_region", None))
+        context.configure_obs_capture(obs_config, work_region)
+
+        if work_region:
+            LogManager.debug_print(
+                f"[DEBUG] StartNode 配置OBS工作区域: region={work_region}, config={obs_config}"
+            )
+        else:
+            LogManager.debug_print(
+                f"[DEBUG] StartNode 启用OBS捕获但未配置工作区域，将使用完整OBS画面: config={obs_config}"
+            )
 
     def _bind_window_to_context(self, context: "ExecutionContext") -> None:
         from bt_utils.window_manager import WindowManager
@@ -1489,6 +1524,32 @@ class StartNode(CompositeNode):
         """
         node = super().from_dict(data)
         node._is_protected = data.get("_is_protected", True)
+        return node
+
+
+class OBSStartNode(StartNode):
+    """OBS开始节点 - 使用OBS工作区域作为后续OBS坐标原点。"""
+    NODE_TYPE = "OBSStartNode"
+
+    def __init__(self, node_id: str = None, config: NodeConfig = None):
+        super().__init__(node_id, config)
+        self._is_protected = False
+
+    def _prepare_context(self, context: "ExecutionContext") -> None:
+        if self._obs_configured:
+            return
+        self._configure_obs_capture(context)
+        self._obs_configured = True
+
+    def reset(self, reset_counters: bool = True) -> None:
+        super().reset(reset_counters)
+        self._obs_configured = False
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "OBSStartNode":
+        node = Node.from_dict.__func__(cls, data)
+        node._is_protected = data.get("_is_protected", False)
+        node._obs_configured = False
         return node
 
 

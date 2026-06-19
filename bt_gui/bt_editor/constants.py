@@ -1,5 +1,6 @@
 NODE_CATEGORY_MAP = {
     "StartNode": "start",
+    "OBSStartNode": "obs",
     "SequenceNode": "composite",
     "SelectorNode": "composite",
     "ParallelNode": "composite",
@@ -11,6 +12,15 @@ NODE_CATEGORY_MAP = {
     "NumberConditionNode": "condition",
     "VariableConditionNode": "condition",
     "TextExtractNode": "condition",
+    "OBSImageConditionNode": "obs",
+    "OBSColorConditionNode": "obs",
+    "OBSOCRConditionNode": "obs",
+    "OBSNumberConditionNode": "obs",
+    "OBSTextExtractNode": "obs",
+    "OBSKeyPressNode": "obs",
+    "OBSMouseClickNode": "obs",
+    "OBSMouseMoveNode": "obs",
+    "OBSMouseScrollNode": "obs",
     "KeyPressNode": "action",
     "MouseClickNode": "action",
     "MouseMoveNode": "action",
@@ -27,6 +37,7 @@ NODE_CATEGORY_MAP = {
 
 NODE_DISPLAY_NAMES = {
     "StartNode": "开始",
+    "OBSStartNode": "OBS开始",
     "SequenceNode": "顺序",
     "SelectorNode": "选择",
     "ParallelNode": "并行",
@@ -38,6 +49,15 @@ NODE_DISPLAY_NAMES = {
     "NumberConditionNode": "数字比较",
     "VariableConditionNode": "变量判断",
     "TextExtractNode": "文本提取",
+    "OBSImageConditionNode": "OBS图像匹配",
+    "OBSColorConditionNode": "OBS颜色检测",
+    "OBSOCRConditionNode": "OBS文字检测",
+    "OBSNumberConditionNode": "OBS数字比较",
+    "OBSTextExtractNode": "OBS文本提取",
+    "OBSKeyPressNode": "OBS按键",
+    "OBSMouseClickNode": "OBS点击",
+    "OBSMouseMoveNode": "OBS移动",
+    "OBSMouseScrollNode": "OBS滚轮",
     "KeyPressNode": "按键",
     "MouseClickNode": "点击",
     "MouseMoveNode": "移动",
@@ -54,6 +74,7 @@ NODE_DISPLAY_NAMES = {
 
 NODE_DESCRIPTIONS = {
     "StartNode": "行为树根节点,控制整体执行流程",
+    "OBSStartNode": "配置OBS摄像头和工作区域，作为后续OBS节点的坐标原点",
     "SequenceNode": "按顺序执行子节点",
     "SelectorNode": "选择第一个成功的子节点",
     "ParallelNode": "同时执行所有子节点",
@@ -65,6 +86,15 @@ NODE_DESCRIPTIONS = {
     "NumberConditionNode": "比较数值大小",
     "VariableConditionNode": "判断变量值",
     "TextExtractNode": "从指定区域提取文本",
+    "OBSImageConditionNode": "从OBS虚拟摄像头匹配图像模板",
+    "OBSColorConditionNode": "从OBS虚拟摄像头检测颜色值",
+    "OBSOCRConditionNode": "从OBS虚拟摄像头检测文字内容",
+    "OBSNumberConditionNode": "从OBS虚拟摄像头比较数值大小",
+    "OBSTextExtractNode": "从OBS虚拟摄像头提取文本",
+    "OBSKeyPressNode": "通过CH9392串口发送键盘按键指令",
+    "OBSMouseClickNode": "按OBS输出帧坐标点击",
+    "OBSMouseMoveNode": "按OBS输出帧坐标移动鼠标",
+    "OBSMouseScrollNode": "按OBS节点语义滚动鼠标滚轮",
     "KeyPressNode": "模拟键盘按键",
     "MouseClickNode": "模拟鼠标点击",
     "MouseMoveNode": "移动鼠标位置",
@@ -80,10 +110,11 @@ NODE_DESCRIPTIONS = {
 }
 
 COMPOSITE_NODES = ["SequenceNode", "SelectorNode", "ParallelNode", "RandomNode", "SubtreeNode"]
-CONDITION_NODES = ["OCRConditionNode", "ImageConditionNode", "ColorConditionNode", "NumberConditionNode", "VariableConditionNode", "TextExtractNode"]
+CONDITION_NODES = ["OCRConditionNode", "ImageConditionNode", "ColorConditionNode", "NumberConditionNode", "VariableConditionNode", "TextExtractNode", "OBSImageConditionNode", "OBSColorConditionNode", "OBSOCRConditionNode", "OBSNumberConditionNode", "OBSTextExtractNode"]
 ACTION_NODES = ["KeyPressNode", "MouseClickNode", "MouseMoveNode", "MouseScrollNode", "DelayNode", "SetVariableNode", "ScriptNode", "CodeNode", "AlarmNode", "TextInputNode", "StartTreeNode", "StopTreeNode"]
+OBS_ACTION_NODES = ["OBSKeyPressNode", "OBSMouseClickNode", "OBSMouseMoveNode", "OBSMouseScrollNode"]
 
-ALL_NODE_TYPES = COMPOSITE_NODES + CONDITION_NODES + ACTION_NODES
+ALL_NODE_TYPES = COMPOSITE_NODES + CONDITION_NODES + ACTION_NODES + OBS_ACTION_NODES
 
 
 def get_node_category(node_type: str) -> str:
@@ -121,6 +152,21 @@ def build_node_categories(theme_colors: dict) -> dict:
                 ("NumberConditionNode", "数字比较", "比较数值大小"),
                 ("VariableConditionNode", "变量判断", "判断变量值"),
                 ("TextExtractNode", "文本提取", "从指定区域提取文本"),
+            ]
+        },
+        "OBS支持": {
+            "icon": "◇",
+            "color": theme_colors.get('obs', '#0EA5E9'),
+            "nodes": [
+                ("OBSImageConditionNode", "OBS图像匹配", "从OBS虚拟摄像头匹配图像模板"),
+                ("OBSColorConditionNode", "OBS颜色检测", "从OBS虚拟摄像头检测颜色值"),
+                ("OBSOCRConditionNode", "OBS文字检测", "从OBS虚拟摄像头检测文字内容"),
+                ("OBSNumberConditionNode", "OBS数字比较", "从OBS虚拟摄像头比较数值大小"),
+                ("OBSTextExtractNode", "OBS文本提取", "从OBS虚拟摄像头提取文本"),
+                ("OBSKeyPressNode", "OBS按键", "通过CH9392串口发送键盘按键指令"),
+                ("OBSMouseClickNode", "OBS点击", "按OBS输出帧坐标点击"),
+                ("OBSMouseMoveNode", "OBS移动", "按OBS输出帧坐标移动鼠标"),
+                ("OBSMouseScrollNode", "OBS滚轮", "按OBS节点语义滚动鼠标滚轮"),
             ]
         },
         "动作节点": {

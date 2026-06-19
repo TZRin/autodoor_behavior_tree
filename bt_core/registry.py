@@ -35,24 +35,26 @@ class NodeRegistry:
 
 
 def register_core_nodes():
-    from .nodes import SequenceNode, SelectorNode, ParallelNode, StartNode, RandomNode, SubtreeNode
+    from .nodes import SequenceNode, SelectorNode, ParallelNode, StartNode, OBSStartNode, RandomNode, SubtreeNode
 
     NodeRegistry.register("SequenceNode", SequenceNode)
     NodeRegistry.register("SelectorNode", SelectorNode)
     NodeRegistry.register("ParallelNode", ParallelNode)
     NodeRegistry.register("RandomNode", RandomNode)
     NodeRegistry.register("StartNode", StartNode)
+    NodeRegistry.register("OBSStartNode", OBSStartNode)
     NodeRegistry.register("SubtreeNode", SubtreeNode)
 
 
 def register_all_nodes():
-    from .nodes import SequenceNode, SelectorNode, ParallelNode, StartNode, RandomNode, SubtreeNode
+    from .nodes import SequenceNode, SelectorNode, ParallelNode, StartNode, OBSStartNode, RandomNode, SubtreeNode
     
     NodeRegistry.register("SequenceNode", SequenceNode)
     NodeRegistry.register("SelectorNode", SelectorNode)
     NodeRegistry.register("ParallelNode", ParallelNode)
     NodeRegistry.register("RandomNode", RandomNode)
     NodeRegistry.register("StartNode", StartNode)
+    NodeRegistry.register("OBSStartNode", OBSStartNode)
     NodeRegistry.register("SubtreeNode", SubtreeNode)
     
     from bt_nodes.actions.keyboard import KeyPressNode
@@ -93,3 +95,26 @@ def register_all_nodes():
     NodeRegistry.register("NumberConditionNode", NumberConditionNode)
     NodeRegistry.register("VariableConditionNode", VariableConditionNode)
     NodeRegistry.register("TextExtractNode", TextExtractNode)
+
+    # OBS_NODE_EXTENSION: OBS-specific condition nodes keep normal nodes unchanged.
+    from bt_nodes.obs_support import (
+        OBSImageConditionNode,
+        OBSColorConditionNode,
+        OBSOCRConditionNode,
+        OBSNumberConditionNode,
+        OBSTextExtractNode,
+        OBSKeyPressNode,
+        OBSMouseClickNode,
+        OBSMouseMoveNode,
+        OBSMouseScrollNode,
+    )
+
+    NodeRegistry.register("OBSImageConditionNode", OBSImageConditionNode)
+    NodeRegistry.register("OBSColorConditionNode", OBSColorConditionNode)
+    NodeRegistry.register("OBSOCRConditionNode", OBSOCRConditionNode)
+    NodeRegistry.register("OBSNumberConditionNode", OBSNumberConditionNode)
+    NodeRegistry.register("OBSTextExtractNode", OBSTextExtractNode)
+    NodeRegistry.register("OBSKeyPressNode", OBSKeyPressNode)
+    NodeRegistry.register("OBSMouseClickNode", OBSMouseClickNode)
+    NodeRegistry.register("OBSMouseMoveNode", OBSMouseMoveNode)
+    NodeRegistry.register("OBSMouseScrollNode", OBSMouseScrollNode)

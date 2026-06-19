@@ -8,7 +8,7 @@ from .bt_editor import (
     BehaviorTreeEditor, BehaviorTreeCanvas, NodePalette, EditorToolbar, PropertyPanel,
     NodeItem, NodeExecutionStatus, STATUS_COLORS, STATUS_ICONS, PORT_RADIUS,
     NODE_CATEGORY_MAP, NODE_DISPLAY_NAMES, NODE_DESCRIPTIONS,
-    COMPOSITE_NODES, CONDITION_NODES, ACTION_NODES, ALL_NODE_TYPES,
+    COMPOSITE_NODES, CONDITION_NODES, ACTION_NODES, OBS_ACTION_NODES, ALL_NODE_TYPES,
     CommandManager
 )
 from .script_tab import ScriptTab
@@ -22,7 +22,7 @@ __all__ = [
     'BehaviorTreeEditor', 'BehaviorTreeCanvas', 'NodePalette', 'EditorToolbar', 'PropertyPanel',
     'NodeItem', 'NodeExecutionStatus', 'STATUS_COLORS', 'STATUS_ICONS', 'PORT_RADIUS',
     'NODE_CATEGORY_MAP', 'NODE_DISPLAY_NAMES', 'NODE_DESCRIPTIONS',
-    'COMPOSITE_NODES', 'CONDITION_NODES', 'ACTION_NODES', 'ALL_NODE_TYPES',
+    'COMPOSITE_NODES', 'CONDITION_NODES', 'ACTION_NODES', 'OBS_ACTION_NODES', 'ALL_NODE_TYPES',
     'CommandManager',
     'ScriptTab', 'SettingsTab',
 ]

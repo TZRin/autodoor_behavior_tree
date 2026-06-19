@@ -7,6 +7,7 @@ class Theme:
         'primary_hover': '#2563EB',
         'secondary': '#6366F1',
         'success': '#22C55E',
+        'success_hover': '#16A34A',
         'success_light': '#DCFCE7',
         'warning': '#F59E0B',
         'warning_light': '#FEF3C7',
@@ -38,6 +39,7 @@ class Theme:
         'primary_hover': '#60A5FA',
         'secondary': '#818CF8',
         'success': '#22C55E',
+        'success_hover': '#16A34A',
         'success_light': '#166534',
         'warning': '#F59E0B',
         'warning_light': '#92400E',
@@ -105,6 +107,7 @@ class Theme:
         'composite': {'bg': '#1E40AF', 'hover': '#1E3A8A', 'text': '#FFFFFF'},
         'decorator': {'bg': '#B45309', 'hover': '#92400E', 'text': '#FFFFFF'},
         'condition': {'bg': '#BE185D', 'hover': '#9D174D', 'text': '#FFFFFF'},
+        'obs': {'bg': '#0EA5E9', 'hover': '#0284C7', 'text': '#FFFFFF'},
         'action': {'bg': '#047857', 'hover': '#065F46', 'text': '#FFFFFF'},
         'start': {'bg': '#F59E0B', 'hover': '#D97706', 'text': '#FFFFFF'},
     }

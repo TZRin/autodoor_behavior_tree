@@ -1,4 +1,4 @@
-from typing import Callable, Optional, Tuple, List, TYPE_CHECKING
+from typing import Callable, Optional, Tuple, List, TYPE_CHECKING, Dict, Any
 import os
 import re
 import time
@@ -40,6 +40,9 @@ class ExecutionContext:
         self._stats_collector = None
         self._bound_window: Optional[int] = None
         self._previous_foreground_window: Optional[int] = None
+        self._obs_capture_config: Optional[Dict[str, Any]] = None
+        self._obs_work_region: Optional[Tuple[int, int, int, int]] = None
+        self._screenshot = None
         self._subtree_stack: List[str] = []
         self._parent_context: Optional['ExecutionContext'] = None
         # 帧级截图缓存：同一tick内相同region只截图一次
@@ -193,7 +196,12 @@ class ExecutionContext:
             return self._screenshot_cache[cache_key]
 
         # 执行截图
-        if self._bound_window:
+        if self._obs_capture_config:
+            from bt_utils.obs_camera_capture import ObsCameraCapture
+            capture_region = self._resolve_obs_capture_region(region)
+            screenshot = ObsCameraCapture().capture(self._obs_capture_config, capture_region)
+            self._screenshot = screenshot
+        elif self._bound_window:
             from bt_utils.window_capture import WindowCapture
             if region:
                 screenshot = WindowCapture.capture_window_region(self._bound_window, region)
@@ -212,6 +220,54 @@ class ExecutionContext:
         # 写入缓存
         self._screenshot_cache[cache_key] = screenshot
         return screenshot
+
+    def configure_obs_capture(self, config: Dict[str, Any],
+                              work_region: Optional[Tuple[int, int, int, int]] = None) -> None:
+        """配置 OBS 截图源，work_region 作为后续 OBS 坐标原点。"""
+        self._obs_capture_config = dict(config) if config else None
+        self._obs_work_region = tuple(work_region) if work_region else None
+        self._screenshot_cache.clear()
+        self._screenshot = None
+
+    def has_obs_capture(self) -> bool:
+        return self._obs_capture_config is not None
+
+    def get_obs_work_region(self) -> Optional[Tuple[int, int, int, int]]:
+        return self._obs_work_region
+
+    def get_screenshot_default_region(self) -> Optional[Tuple[int, int, int, int]]:
+        if not self._obs_work_region:
+            return None
+        left, top, right, bottom = self._obs_work_region
+        return 0, 0, max(0, right - left), max(0, bottom - top)
+
+    def obs_to_frame_position(self, position: tuple) -> tuple:
+        if not position or not self._obs_work_region:
+            return position
+        left, top, _, _ = self._obs_work_region
+        return position[0] + left, position[1] + top
+
+    def _resolve_obs_capture_region(self, region: tuple = None) -> Optional[Tuple[int, int, int, int]]:
+        if not self._obs_work_region:
+            return tuple(region) if region else None
+
+        work_left, work_top, work_right, work_bottom = self._obs_work_region
+        if not region:
+            return self._obs_work_region
+
+        left, top, right, bottom = (int(value) for value in region)
+        resolved = (
+            work_left + left,
+            work_top + top,
+            work_left + right,
+            work_top + bottom,
+        )
+        return (
+            max(work_left, min(resolved[0], work_right)),
+            max(work_top, min(resolved[1], work_bottom)),
+            max(work_left, min(resolved[2], work_right)),
+            max(work_top, min(resolved[3], work_bottom)),
+        )
 
     def _get_input_manager(self):
         """获取 InputControllerManager 单例"""
